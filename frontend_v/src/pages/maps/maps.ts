@@ -79,8 +79,14 @@ interface PointData {
     hasProblems: boolean;
 }
 
+interface MapLayers {
+    groups: string[];
+    layers: { id: number; name: string; type: string; file_hash?: string }[];
+}
+
 interface StaticElementData {
     id: string;
+    layerId: number;
     layerName: string;
     feature: any;
     geometryType: "Point" | "LineString" | "Polygon";
@@ -124,6 +130,11 @@ export class MapService {
     public overlays: LayersObject = {};
 
     private updateInFlight = false;
+    private fileUpdateInFlight = false;
+    private fileLayerNames = new Map<number, string>();
+    private loadedFileHashes = new Map<number, string>();
+    private staticLayerRevision = 0;
+    private disposed = false;
     private canvasRenderer = canvas({ padding: 0.5 });
     private visibilityRefreshQueued = false;
     private pointSpatialIndex: Map<string, PointData[]> = new Map();
@@ -169,6 +180,9 @@ export class MapService {
             this.queueVisibilityRefresh();
         });
         this.map.on("moveend zoomend", () => this.queueVisibilityRefresh());
+        this.map.once("unload", () => {
+            this.disposed = true;
+        });
     }
 
     /**
@@ -178,8 +192,13 @@ export class MapService {
      */
     async getMapGroups() {
         try {
-            const response = await api.get<{ groups: string[] }>(`/api/v1/maps/${this.mapID}/layers`);
+            const response = await api.get<MapLayers>(`/api/v1/maps/${this.mapID}/layers`);
             this.mapGroups = response.data.groups;
+            for (const layer of response.data.layers ?? []) {
+                if (layer.type === "file") {
+                    this.fileLayerNames.set(layer.id, layer.name);
+                }
+            }
             return response.data.groups;
         } catch (error: any) {
             errorToast("Не удалось получить список групп", errorFmt(error));
@@ -234,9 +253,10 @@ export class MapService {
      *
      * @returns Данные слоев.
      */
-    async loadMarkers() {
+    async loadMarkers(layerIds?: number[]) {
         try {
-            const response = await api.get<any[]>(`/api/v1/maps/${this.mapID}/render`);
+            const query = layerIds ? "?" + layerIds.map((id) => `layer_ids=${id}`).join("&") : "";
+            const response = await api.get<any[]>(`/api/v1/maps/${this.mapID}/render${query}`);
             return response.data;
         } catch (error: any) {
             errorToast("Не удалось получить данные", errorFmt(error));
@@ -254,12 +274,88 @@ export class MapService {
             if (renderData[i].type === "zabbix") {
                 this.prepareZabbixMarkers(renderData[i]);
             } else if (renderData[i].type === "geojson") {
-                this.prepareGeoJSON(renderData[i]);
+                const layer = renderData[i];
+                const name = this.fileLayerNames.get(layer.id) ?? layer.name;
+                for (const element of this.prepareGeoJSON({ ...layer, name })) {
+                    this.staticElements.push(element);
+                    addElementToSpatialIndex(this.staticSpatialIndex, element);
+                }
+                if (layer.file_hash) {
+                    this.loadedFileHashes.set(layer.id, layer.file_hash);
+                }
             }
         }
 
         this.fitMapToVisibleContent();
         await this.refreshVisibleElements();
+    }
+
+    /**
+     * Запрашивает и заменяет только файловые слои, версия которых изменилась.
+     */
+    async updateFileLayers() {
+        if (this.disposed || this.fileUpdateInFlight || !this.fileLayerNames.size) {
+            return;
+        }
+
+        this.fileUpdateInFlight = true;
+        try {
+            const { data } = await api.get<MapLayers>(`/api/v1/maps/${this.mapID}/layers`);
+            const changedIds = (data.layers ?? [])
+                .filter(
+                    (layer) =>
+                        layer.type === "file" &&
+                        layer.file_hash &&
+                        this.fileLayerNames.has(layer.id) &&
+                        this.loadedFileHashes.get(layer.id) !== layer.file_hash
+                )
+                .map((layer) => layer.id);
+            if (this.disposed || !changedIds.length) {
+                return;
+            }
+
+            const changedLayers = await this.loadMarkers(changedIds);
+            if (this.disposed) {
+                return;
+            }
+
+            for (const layer of changedLayers) {
+                const name = this.fileLayerNames.get(layer.id);
+                if (name === undefined || !layer.file_hash || layer.file_hash === this.loadedFileHashes.get(layer.id)) {
+                    continue;
+                }
+
+                const elements = this.prepareGeoJSON({ ...layer, name });
+                this.staticElements = this.staticElements.filter((element) => {
+                    if (element.layerId !== layer.id) {
+                        return true;
+                    }
+                    this.syncStaticElementVisibility(element, false);
+                    this.visibleStaticElementIds.delete(element.id);
+                    return false;
+                });
+                for (const [key, bucket] of this.staticSpatialIndex) {
+                    const remaining = bucket.filter((element) => element.layerId !== layer.id);
+                    if (remaining.length) {
+                        this.staticSpatialIndex.set(key, remaining);
+                    } else {
+                        this.staticSpatialIndex.delete(key);
+                    }
+                }
+                for (const element of elements) {
+                    this.staticElements.push(element);
+                    addElementToSpatialIndex(this.staticSpatialIndex, element);
+                }
+
+                const bounds = this.map.getBounds().pad(viewportPadding);
+                this.applyStaticVisibilityDiffSync(this.collectVisibleStaticElementIds(bounds));
+                this.loadedFileHashes.set(layer.id, layer.file_hash);
+            }
+        } catch (error: any) {
+            errorToast("Не удалось обновить файловые слои", errorFmt(error));
+        } finally {
+            this.fileUpdateInFlight = false;
+        }
     }
 
     /**
@@ -336,15 +432,14 @@ export class MapService {
     private prepareGeoJSON(data: any) {
         const defaultSettings = data.properties;
         const features = data.features.features as any[];
-
-        for (let i = 0; i < features.length; i++) {
-            const feature = features[i];
+        return features.map((feature, i): StaticElementData => {
             const geometryType = feature.geometry.type as "Point" | "LineString" | "Polygon";
             const latlng = getFeatureAnchor(feature);
             const bounds = getFeatureBounds(feature);
 
-            const staticElement = {
-                id: `${data.name}:${feature.id || i}`,
+            return {
+                id: `${data.id}:${i}`,
+                layerId: data.id,
                 layerName: data.name,
                 feature: {
                     ...feature,
@@ -368,10 +463,7 @@ export class MapService {
                     feature.properties?.device?.osVersion,
                 ]),
             };
-
-            this.staticElements.push(staticElement);
-            addElementToSpatialIndex(this.staticSpatialIndex, staticElement);
-        }
+        });
     }
 
     /**
@@ -511,16 +603,17 @@ export class MapService {
      * Освежает видимые слои батчами после перемещения карты.
      */
     async refreshVisibleElements() {
-        if (!this.initialViewReady) {
+        if (!this.initialViewReady || this.disposed) {
             return;
         }
 
         const paddedBounds = this.map.getBounds().pad(viewportPadding);
         const nextVisiblePoints = this.collectVisiblePointIds(paddedBounds);
-        const nextVisibleStaticElements = this.collectVisibleStaticElementIds(paddedBounds);
-
         await this.applyPointVisibilityDiff(nextVisiblePoints);
-        await this.applyStaticVisibilityDiff(nextVisibleStaticElements);
+        if (!this.disposed) {
+            const bounds = this.map.getBounds().pad(viewportPadding);
+            await this.applyStaticVisibilityDiff(this.collectVisibleStaticElementIds(bounds));
+        }
     }
 
     /**
@@ -649,24 +742,25 @@ export class MapService {
      * @param nextVisibleStaticElements - Новый набор видимых статических объектов.
      */
     private async applyStaticVisibilityDiff(nextVisibleStaticElements: Set<string>) {
+        const revision = ++this.staticLayerRevision;
         const idsToHide = difference(this.visibleStaticElementIds, nextVisibleStaticElements);
         const idsToShow = difference(nextVisibleStaticElements, this.visibleStaticElementIds);
 
         await renderInBatches(idsToHide, renderBatchSize, (elementId) => {
             const element = findStaticElementById(this.staticElements, elementId);
-            if (element) {
+            if (element && !this.disposed && revision === this.staticLayerRevision) {
                 this.syncStaticElementVisibility(element, false);
+                this.visibleStaticElementIds.delete(elementId);
             }
         });
 
         await renderInBatches(idsToShow, renderBatchSize, (elementId) => {
             const element = findStaticElementById(this.staticElements, elementId);
-            if (element) {
+            if (element && !this.disposed && revision === this.staticLayerRevision) {
                 this.syncStaticElementVisibility(element, true);
+                this.visibleStaticElementIds.add(elementId);
             }
         });
-
-        this.visibleStaticElementIds = nextVisibleStaticElements;
     }
 
     /**
@@ -701,6 +795,7 @@ export class MapService {
      * @param nextVisibleStaticElements - Новый набор видимых статических объектов.
      */
     private applyStaticVisibilityDiffSync(nextVisibleStaticElements: Set<string>) {
+        this.staticLayerRevision++;
         const idsToHide = difference(this.visibleStaticElementIds, nextVisibleStaticElements);
         const idsToShow = difference(nextVisibleStaticElements, this.visibleStaticElementIds);
 

@@ -44,7 +44,8 @@ async function loadFileMap(url: string) {
  * Выполняет обновление состояния маркеров.
  */
 function update() {
-    mapService?.update();
+    void mapService?.update();
+    void mapService?.updateFileLayers();
 }
 
 /**
@@ -133,7 +134,7 @@ onMounted(async () => {
     mapService.map.on("moveend zoomend", updateMapViewQuery);
 
     if (detail.interactive) {
-        await mapService.update();
+        void mapService.update();
         updateMapTimer = setInterval(update, 5_000);
     }
 

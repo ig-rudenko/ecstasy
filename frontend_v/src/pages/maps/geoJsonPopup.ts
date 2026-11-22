@@ -1,7 +1,9 @@
 import { DomEvent, type Layer, type LeafletMouseEvent, type PopupEvent, type PopupOptions } from "leaflet";
 
 const descriptionTags = new Set(
-    "a b blockquote br caption code dd div dl dt em h1 h2 h3 h4 h5 h6 hr i img input label li ol p pre s small span strong sub sup table tbody td th thead tfoot tr u ul".split(" ")
+    "a b blockquote br caption code dd div dl dt em h1 h2 h3 h4 h5 h6 hr i img input label li ol p pre s small span strong sub sup table tbody td th thead tfoot tr u ul".split(
+        " "
+    )
 );
 const descriptionStyleProperties = [
     "background-color",
@@ -127,6 +129,9 @@ function appendDescription(target: HTMLElement, source: ParentNode, linkify = tr
                 for (const property of descriptionStyleProperties) {
                     element.style.setProperty(property, node.style.getPropertyValue(property));
                 }
+                if (node.localName === "p" && node.style.width === "max-content") {
+                    element.style.width = "max-content";
+                }
             }
             appendDescription(element, node, linkify && !(element instanceof HTMLAnchorElement));
             target.append(element);
@@ -138,7 +143,8 @@ function setDescriptionUrl(element: HTMLElement, name: "href" | "src", value: st
     const url = value && URL.parse(value, document.baseURI);
     if (
         url &&
-        (url.protocol === "https:" || url.protocol === "http:" ||
+        (url.protocol === "https:" ||
+            url.protocol === "http:" ||
             (name === "href" && (url.protocol === "mailto:" || url.protocol === "tel:")))
     ) {
         element.setAttribute(name, value);
