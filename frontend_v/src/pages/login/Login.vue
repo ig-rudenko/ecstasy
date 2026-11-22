@@ -17,6 +17,7 @@ onMounted(() => {
     if (store.state.auth.status.loggedIn) router.push(redirectPath());
 });
 
+const useInternalLogin = ref(false); // Использовать внутренний вход в приложение, а не через OIDC.
 const user = ref(new LoginUser());
 const processing = ref(false);
 const userError = ref("");
@@ -72,57 +73,71 @@ async function logout() {
                 {{ userError }}
             </Message>
 
-            <div>
-                <IftaLabel>
-                    <InputText
-                        id="username"
-                        class="bg-gray-950 border-gray-800 text-gray-200 font-mono rounded-2xl"
-                        @keydown.enter="handleLogin"
-                        fluid
-                        :invalid="!user.valid.username"
-                        v-model="user.username"
-                    />
-                    <label class="text-[0.85rem]" for="username">Логин</label>
-                </IftaLabel>
-                <Message
-                    v-if="!user.valid.username"
-                    severity="error"
-                    icon="pi pi-exclamation-triangle"
-                    class="text-center"
-                >
-                    <div class="text-xs">{{ user.valid.usernameError }}</div>
-                </Message>
-            </div>
+            <template v-if="useInternalLogin || !oidcState.enabled">
+                <div>
+                    <IftaLabel>
+                        <InputText
+                            id="username"
+                            class="bg-gray-950 border-gray-800 text-gray-200 font-mono rounded-2xl"
+                            @keydown.enter="handleLogin"
+                            fluid
+                            :invalid="!user.valid.username"
+                            v-model="user.username"
+                        />
+                        <label class="text-[0.85rem]" for="username">Логин</label>
+                    </IftaLabel>
+                    <Message
+                        v-if="!user.valid.username"
+                        severity="error"
+                        icon="pi pi-exclamation-triangle"
+                        class="text-center"
+                    >
+                        <div class="text-xs">{{ user.valid.usernameError }}</div>
+                    </Message>
+                </div>
 
-            <div>
-                <IftaLabel>
-                    <Password
-                        id="password"
-                        input-class="bg-gray-950 border-gray-800 text-gray-200 font-mono rounded-2xl"
-                        @keydown.enter="handleLogin"
-                        fluid
-                        :feedback="false"
-                        v-model="user.password"
-                    />
-                    <label class="text-[0.85rem]" for="username">Пароль</label>
-                </IftaLabel>
-                <Message
-                    v-if="!user.valid.password"
-                    severity="error"
-                    icon="pi pi-exclamation-triangle"
-                    class="text-center"
-                >
-                    <div class="text-xs">{{ user.valid.passwordError }}</div>
-                </Message>
-            </div>
+                <div>
+                    <IftaLabel>
+                        <Password
+                            id="password"
+                            input-class="bg-gray-950 border-gray-800 text-gray-200 font-mono rounded-2xl"
+                            @keydown.enter="handleLogin"
+                            fluid
+                            :feedback="false"
+                            v-model="user.password"
+                        />
+                        <label class="text-[0.85rem]" for="username">Пароль</label>
+                    </IftaLabel>
+                    <Message
+                        v-if="!user.valid.password"
+                        severity="error"
+                        icon="pi pi-exclamation-triangle"
+                        class="text-center"
+                    >
+                        <div class="text-xs">{{ user.valid.passwordError }}</div>
+                    </Message>
+                </div>
+                <Button
+                    type="button"
+                    @click="handleLogin"
+                    :disabled="processing"
+                    :loading="processing"
+                    icon="pi pi-sign-in"
+                    label="Войти"
+                    fluid
+                    outlined
+                    class="w-full mt-4 hover:bg-primary hover:text-primary-contrast rounded-2xl border-0 bg-gray-950"
+                />
+            </template>
 
             <Button
+                v-else-if="oidcState.enabled"
                 type="button"
-                @click="handleLogin"
+                @click="() => (useInternalLogin = true)"
                 :disabled="processing"
                 :loading="processing"
                 icon="pi pi-sign-in"
-                label="Войти"
+                label="Стандартный вход"
                 fluid
                 outlined
                 class="w-full mt-4 hover:bg-primary hover:text-primary-contrast rounded-2xl border-0 bg-gray-950"

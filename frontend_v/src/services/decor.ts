@@ -2,7 +2,7 @@ import { Ref, ref } from "vue";
 
 export class DecorConfig {
     public _winterDecor: Ref<boolean> = ref(true);
-    public _compactMenu: Ref<boolean> = ref(false);
+    public _compactMenu: Ref<boolean> = ref(true);
     public _autoExpandLargeInterfaceInfo: Ref<boolean> = ref(false);
 
     constructor() {
