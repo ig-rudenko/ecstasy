@@ -7,7 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "alive-progress>=3.3.0",
     "celery>=5.7.0",
-    "django>=6.0.10,<6.1",
+    "django>=6.0.11,<6.1",
     "django-celery-beat>=2.9.0",
     "django-cors-headers>=4.9.0",
     "django-dbbackup>=5.4.1",
