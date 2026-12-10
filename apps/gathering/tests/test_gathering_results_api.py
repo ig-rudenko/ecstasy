@@ -10,7 +10,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounting.models import User
-from apps.check.models import AuthGroup, DeviceGroup, Devices
+from apps.check.models import AuthGroup, DeviceGroup, Devices, DeviceType
 from apps.gathering.models import DeviceGatheringResult, GatheringTask
 
 
@@ -54,16 +54,14 @@ class GatheringResultsAPITests(APITestCase):
             auth_group=auth_group,
             ip="192.0.2.10",
             name="access-sw-1",
-            vendor="Eltex",
-            model="MES2324",
+            device_type=DeviceType.objects.create(vendor="Eltex", model="MES2324"),
         )
         self.restricted_device = Devices.objects.create(
             group=self.restricted_group,
             auth_group=auth_group,
             ip="192.0.2.20",
             name="restricted-sw-1",
-            vendor="Cisco",
-            model="C9200",
+            device_type=DeviceType.objects.create(vendor="Cisco", model="C9200"),
         )
 
         now = timezone.now()

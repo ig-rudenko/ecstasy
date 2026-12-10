@@ -180,17 +180,17 @@ class DeviceGatheringLookupsAPIView(DeviceGatheringResultQuerysetMixin, UserAuth
                     {"id": group["group_id"], "name": group["group__name"]} for group in device_groups
                 ],
                 "vendors": list(
-                    devices.exclude(vendor__isnull=True)
-                    .exclude(vendor="")
-                    .order_by("vendor")
-                    .values_list("vendor", flat=True)
+                    devices.filter(device_type__isnull=False)
+                    .exclude(device_type__vendor="-")
+                    .order_by("device_type__vendor")
+                    .values_list("device_type__vendor", flat=True)
                     .distinct()
                 ),
                 "models": list(
-                    devices.exclude(model__isnull=True)
-                    .exclude(model="")
-                    .order_by("model")
-                    .values_list("model", flat=True)
+                    devices.filter(device_type__isnull=False)
+                    .exclude(device_type__model="-")
+                    .order_by("device_type__model")
+                    .values_list("device_type__model", flat=True)
                     .distinct()
                 ),
                 "task_names": list(

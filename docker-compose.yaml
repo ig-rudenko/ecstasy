@@ -66,7 +66,7 @@ services:
     logging: *logging
     restart: unless-stopped
     command: celery -A ecstasy_project worker -l INFO -c 4 -n worker1 --max-memory-per-child 300000
-    mem_limit: 900m
+    mem_limit: 1536m
     env_file:
       - .env
     environment:
@@ -89,6 +89,7 @@ services:
 
   celery-beat:
     <<: *celery
+    mem_limit: 900m
     command: celery -A ecstasy_project beat -l INFO --scheduler django_celery_beat.schedulers:DatabaseScheduler
 
   device-connector:

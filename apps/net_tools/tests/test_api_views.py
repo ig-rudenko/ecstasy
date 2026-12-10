@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from requests import RequestException
 
-from apps.check.models import AuthGroup, DeviceGroup, Devices
+from apps.check.models import AuthGroup, DeviceGroup, Devices, DeviceType
 from apps.net_tools.services.arp_find import MacIpFindResult
 from devicemanager.vendors.base.types import ArpInfoResult
 
@@ -30,8 +30,7 @@ class IpMacInfoViewTestCase(TestCase):
             ip="192.0.2.10",
             group=cls.group,
             auth_group=cls.auth_group,
-            vendor="Huawei",
-            model="S5320",
+            device_type=DeviceType.objects.create(vendor="Huawei", model="S5320"),
         )
 
     def setUp(self):

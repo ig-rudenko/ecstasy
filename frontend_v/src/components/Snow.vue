@@ -1,43 +1,18 @@
-<script lang="ts">
-import { defineComponent } from "vue";
-
-export default defineComponent({
-    name: "Snow",
-    computed: {
-        range() {
-            let r = [];
-            for (let i = 0; i < 50; i++) {
-                r.push(i);
-            }
-            return r;
-        },
-    },
-});
-</script>
-
 <template>
-    <div class="sticky top-0">
-        <img
-            style="z-index: 9999"
-            v-for="i in range"
-            :key="i"
-            class="snowflake pi-spinn"
-            width="24"
-            height="24"
-            src="/img/weather/snow.png"
-            alt="snowflake"
-        />
+    <div class="snow sticky top-0 pointer-events-none" aria-hidden="true">
+        <span v-for="i in 20" :key="i" class="snowflake"></span>
     </div>
 </template>
 
 <style lang="scss">
 .snowflake {
-    --size: 1vw;
     width: var(--size);
     height: var(--size);
+    background: url("/img/weather/snow.png") center / contain no-repeat;
     border-radius: 50%;
     position: absolute;
     top: -5vh;
+    z-index: 9999;
 }
 
 @keyframes snowfall {
@@ -49,7 +24,7 @@ export default defineComponent({
     }
 }
 
-@for $i from 1 through 50 {
+@for $i from 1 through 20 {
     .snowflake:nth-child(#{$i}) {
         --size: #{random(5) * 0.2}vw;
         --left-ini: #{random(20) - 10}vw;
@@ -57,6 +32,18 @@ export default defineComponent({
         left: #{random(90)}vw;
         animation: snowfall #{5 + random(10)}s linear infinite;
         animation-delay: -#{random(10)}s;
+    }
+}
+
+@media (width < 640px) {
+    .snowflake:nth-child(n + 11) {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .snow {
+        display: none;
     }
 }
 </style>

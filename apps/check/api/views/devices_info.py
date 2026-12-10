@@ -1,5 +1,6 @@
 from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
+from django.db.models import F
 from django.http import Http404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
@@ -66,7 +67,8 @@ class DevicesListCreateAPIView(UserAuthenticatedAPIView, ListCreateAPIView):
         через Profile.devices_groups или AccessGroup (users / user_groups),
         при этом исключаются устройства, явно запрещённые в AccessGroup.
         """
-        return filter_devices_qs_by_user(Devices.objects.select_related("group"), self.current_user)
+        devices = Devices.objects.select_related("group", "device_type")
+        return filter_devices_qs_by_user(devices, self.current_user)
 
 
 class DevicesDetailAPIView(DeviceAPIView, RetrieveUpdateDestroyAPIView):
@@ -76,7 +78,7 @@ class DevicesDetailAPIView(DeviceAPIView, RetrieveUpdateDestroyAPIView):
         return DevicesDetailUpdateSerializer
 
     def get_queryset(self):
-        return super().get_queryset().select_related("auth_group")
+        return super().get_queryset().select_related("auth_group", "device_type")
 
 
 @method_decorator(devices_list_api_doc, name="get")
@@ -116,7 +118,10 @@ class AllDevicesListCreateAPIView(UserAuthenticatedAPIView):
         # Получаем список полей модели
         model_fields = [f.name for f in queryset.model._meta.fields] + ["group__name"]
         # Оставляем поля, которые есть в модели
-        return queryset.values(*[f for f in return_fields if f in model_fields])
+        type_fields = {
+            field: F(f"device_type__{field}") for field in ("vendor", "model") if field in return_fields
+        }
+        return queryset.values(*[f for f in return_fields if f in model_fields], **type_fields)
 
     def get_return_fields(self) -> list[str]:
         # Формируем список полей, которые могут быть возвращены в ответе.
@@ -329,8 +334,19 @@ class DeviceInfoAPIView(DeviceAPIView):
 
     """
 
+    def get_queryset(self):
+        """Загрузить тип вместе с устройством."""
+        return super().get_queryset().select_related("device_type")
+
     def get(self, request, *args, **kwargs) -> Response:
         device: models.Devices = self.get_object()
+        device_type = device.device_type
+        images = []
+        if device_type:
+            images = [
+                {"url": link.image.image.url, "caption": link.image.caption}
+                for link in device_type.image_links.select_related("image")
+            ]
         zabbix_info = DeviceManager(name=device.name).zabbix_info
         coordinates = get_devices_coordinates([device.name]).get(device.name)
 
@@ -342,6 +358,7 @@ class DeviceInfoAPIView(DeviceAPIView):
                 "deviceIP": device.ip,
                 "vendor": device.vendor,
                 "model": device.model,
+                "images": images,
                 "serialNumber": device.serial_number,
                 "osVersion": device.os_version,
                 # Создание URL-адреса для запроса журналов Kibana.

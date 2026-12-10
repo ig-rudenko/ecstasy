@@ -11,8 +11,8 @@ class DeviceGatheringResultFilter(rf_filters.FilterSet):
 
     device_group = rf_filters.NumberFilter(field_name="device__group_id")
     device_name = rf_filters.CharFilter(field_name="device__name", lookup_expr="icontains")
-    vendor = rf_filters.CharFilter(field_name="device__vendor", lookup_expr="iexact")
-    model = rf_filters.CharFilter(field_name="device__model", lookup_expr="iexact")
+    vendor = rf_filters.CharFilter(field_name="device__device_type__vendor", lookup_expr="iexact")
+    model = rf_filters.CharFilter(field_name="device__device_type__model", lookup_expr="iexact")
     task_status = rf_filters.ChoiceFilter(field_name="task__status", choices=GatheringTask.Status.choices)
     task_name = rf_filters.CharFilter(field_name="task__name", lookup_expr="exact")
     task_started_after = rf_filters.IsoDateTimeFilter(field_name="task__started_at", lookup_expr="gte")

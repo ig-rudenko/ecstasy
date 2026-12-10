@@ -116,11 +116,15 @@ def get_device_group_layer_data(layer: Layers) -> dict:
     if layer.device_group is None:
         return layer_data
 
-    devices = Devices.objects.filter(
-        group=layer.device_group,
-        latitude__isnull=False,
-        longitude__isnull=False,
-    ).select_related("group")
+    devices = (
+        Devices.objects.select_related("device_type")
+        .filter(
+            group=layer.device_group,
+            latitude__isnull=False,
+            longitude__isnull=False,
+        )
+        .select_related("group")
+    )
 
     layer_data["features"]["features"] = [
         {

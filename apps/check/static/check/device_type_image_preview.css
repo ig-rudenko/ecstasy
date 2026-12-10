@@ -1,0 +1,29 @@
+.device-type-image-option {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.device-type-image-option > img,
+.device-type-image-preview > img {
+    flex: none;
+    min-width: 300px;
+    height: 300px;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 0.25rem;
+}
+
+.device-type-image-preview:not(:empty) {
+    margin-top: 0.5rem;
+}
+
+.device-type-image-option > span {
+    flex: 1 1 10rem;
+    overflow-wrap: anywhere;
+}
+
+.select2-dropdown.device-type-image-results .select2-results > .select2-results__options {
+    max-height: min(50vh, 32rem);
+}

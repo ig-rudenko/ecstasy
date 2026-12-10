@@ -77,9 +77,9 @@ class DevicesInterfacesWorkloadCollector:
                         "interfaces_count": self.get_interfaces_load(dev_info),
                         "ip": dev_info["dev__ip"],
                         "name": dev_info["dev__name"],
-                        "vendor": dev_info["dev__vendor"],
+                        "vendor": dev_info["dev__device_type__vendor"],
                         "group": dev_info["dev__group__name"],
-                        "model": dev_info["dev__model"],
+                        "model": dev_info["dev__device_type__model"],
                     }
                     for dev_info in qs
                 ],
@@ -98,8 +98,8 @@ class DevicesInterfacesWorkloadCollector:
                 "interfaces",
                 "dev__ip",
                 "dev__name",
-                "dev__vendor",
+                "dev__device_type__vendor",
                 "dev__group__name",
-                "dev__model",
+                "dev__device_type__model",
             )
         )

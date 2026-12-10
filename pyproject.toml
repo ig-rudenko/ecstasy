@@ -3,11 +3,11 @@ name = "ecstasy"
 version = "20.0.15"
 description = "Ecstasy - Equipment Control System To Assist You - программа для управления сетевым оборудованием."
 readme = "README.md"
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.13"
 dependencies = [
     "alive-progress>=3.3.0",
     "celery>=5.7.0",
-    "django>=6.0.10,<6.1",
+    "django>=6.0.11,<6.1",
     "django-celery-beat>=2.9.0",
     "django-cors-headers>=4.9.0",
     "django-dbbackup>=5.4.1",
@@ -45,7 +45,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "black>=26.10.1",
-    "coverage>=7.17.4",
+    "coverage>=7.17.3",
     "celery-types>=0.26.0",
     "django-extensions>=4.1",
     "django-stubs>=6.1.2",
@@ -99,4 +99,4 @@ django_settings_module = "ecstasy_project.settings"
 
 [tool.black]
 line-length = 110
-target-version = ["py312"]
+target-version = ["py313"]

@@ -10,6 +10,11 @@ export interface ZabbixInfo {
     maps: ZabbixMapInfo[];
 }
 
+export interface DeviceTypeImage {
+    url: string;
+    caption: string;
+}
+
 export interface GeneralInfo {
     coords: number[] | null;
     deviceIP: string;
@@ -22,6 +27,7 @@ export interface GeneralInfo {
     uptime: number;
     vendor: string | null;
     model: string | null;
+    images: DeviceTypeImage[];
     serialNumber: string | null;
     osVersion: string | null;
 }

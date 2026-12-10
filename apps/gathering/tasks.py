@@ -4,6 +4,7 @@ from datetime import timedelta
 from celery import shared_task
 from celery.result import AsyncResult
 from django.core.cache import cache
+from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
@@ -21,6 +22,7 @@ from .models import DeviceGatheringResult, GatheringTask, MacAddress, Vlan
 from .services.collectors import ThreadUpdatedStatusDeviceTask
 from .services.configurations import ConfigurationGather, LocalConfigStorage
 from .services.mac import MacAddressTableGather
+from .services.run_lock import gathering_run_lock
 from .services.vlan.collector import VlanTableGather
 
 task_logger = logging.getLogger(__name__)
@@ -30,49 +32,71 @@ task_logger = logging.getLogger(__name__)
 def reconcile_stale_gathering_tasks_task() -> dict[str, int]:
     """Завершить запуски RUNNING, отсутствующие среди активных задач Celery."""
 
+    running_results = DeviceGatheringResult.objects.filter(status=DeviceGatheringResult.Status.RUNNING)
+    candidates = list(
+        GatheringTask.objects.filter(
+            Q(status=GatheringTask.Status.RUNNING) | Q(pk__in=running_results.values("task_id"))
+        ).values_list("pk", "task_id", "name")
+    )
+    if not candidates:
+        return {"updatedCount": 0}
+
     active_tasks = app.control.inspect(timeout=1).active()
-    if active_tasks is None:
+    if not active_tasks:
         task_logger.warning("Unable to inspect active Celery tasks; gathering reconciliation skipped")
         return {"updatedCount": 0}
 
     active_ids = {task["id"] for tasks in active_tasks.values() for task in tasks}
 
-    now = timezone.now()
-    incomplete_tasks = (
-        GatheringTask.objects.filter(
-            status=GatheringTask.Status.RUNNING,
-            finished_at__isnull=True,
-        )
-        .exclude(task_id__in=active_ids)
-        .annotate(
-            completed_count=Count(
-                "device_results",
-                filter=~Q(device_results__status=DeviceGatheringResult.Status.RUNNING)
-                & Q(device_results__finished_at__isnull=False),
-            ),
-            successful_count=Count(
-                "device_results",
-                filter=Q(device_results__status=DeviceGatheringResult.Status.SUCCESS)
-                & Q(device_results__finished_at__isnull=False),
-            ),
-            last_finished_at=Max("device_results__finished_at"),
-        )
-    )
     updated_count = 0
-    for task in incomplete_tasks:
-        if task.completed_count == 0 and task.total_devices:
-            status = GatheringTask.Status.FAILURE
-        elif task.completed_count == task.total_devices == task.successful_count:
-            status = GatheringTask.Status.SUCCESS
-        else:
-            status = GatheringTask.Status.PARTIAL
-
-        finished_at = task.last_finished_at if task.completed_count == task.total_devices else now
-        updated_count += GatheringTask.objects.filter(
-            pk=task.pk, status=GatheringTask.Status.RUNNING, finished_at__isnull=True
-        ).update(status=status, finished_at=finished_at)
+    for pk, task_id, name in candidates:
+        if task_id in active_ids:
+            continue
+        # Запуск уже существовал до inspect. Если блокировка свободна, его
+        # исполнитель вышел; следующий запуск создаст запись с другим PK.
+        with gathering_run_lock(name) as acquired:
+            if not acquired:
+                continue
+        updated_count += _finish_interrupted_gathering(pk)
 
     return {"updatedCount": updated_count}
+
+
+@transaction.atomic
+def _finish_interrupted_gathering(pk: int) -> bool:
+    """Завершить осиротевшие опросы и открытый запуск в одной транзакции."""
+    task = GatheringTask.objects.select_for_update().filter(pk=pk).first()
+    if task is None:
+        return False
+
+    results = task.device_results
+    now = timezone.now()
+    parent_updated = task.status == GatheringTask.Status.RUNNING
+    if parent_updated:
+        completed = results.filter(finished_at__isnull=False).exclude(
+            status=DeviceGatheringResult.Status.RUNNING
+        )
+        counts = completed.aggregate(
+            total=Count("pk"),
+            success=Count("pk", filter=Q(status=DeviceGatheringResult.Status.SUCCESS)),
+            last_finish=Max("finished_at"),
+        )
+        if counts["total"] == 0 and task.total_devices:
+            task.status = GatheringTask.Status.FAILURE
+        elif counts["total"] == task.total_devices == counts["success"]:
+            task.status = GatheringTask.Status.SUCCESS
+        else:
+            task.status = GatheringTask.Status.PARTIAL
+        task.finished_at = (counts["last_finish"] or now) if counts["total"] == task.total_devices else now
+        task.save(update_fields=["status", "finished_at"])
+
+    interrupted = results.filter(status=DeviceGatheringResult.Status.RUNNING).update(
+        status=DeviceGatheringResult.Status.FAILURE,
+        error_type="GatheringInterrupted",
+        error_message="Исполнение сбора прервано до сохранения результата опроса.",
+        finished_at=now,
+    )
+    return parent_updated or bool(interrupted)
 
 
 @shared_task(name="cleanup_gathering_tasks_task")

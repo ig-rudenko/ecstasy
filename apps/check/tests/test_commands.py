@@ -4,7 +4,7 @@ from rest_framework.exceptions import ValidationError
 from apps.net_tools.models import DevicesInfo
 from devicemanager.device import Interfaces
 
-from ..models import AuthGroup, DeviceCommand, DeviceGroup, Devices
+from ..models import AuthGroup, DeviceCommand, DeviceGroup, Devices, DeviceType
 from ..services.device.commands import is_command_available_for_device, validate_command
 
 
@@ -140,8 +140,7 @@ class TestCommandsPortValidator(BaseCommandsTestCase):
         self.assertEqual(valid_commands, res)
 
     def test_cmd_port_normalize_name(self):
-        self.device.vendor = "Huawei"
-        self.device.model = "S2403"
+        self.device.device_type = DeviceType(vendor="Huawei", model="S2403")
 
         command = "show port {port#1}"
         valid_commands = [
@@ -588,8 +587,7 @@ class TestCommandAvailability(BaseCommandsTestCase):
             device_vendor="D-Link",
             model_regexp=r"DES-\d+",
         )
-        self.device.vendor = "D-Link"
-        self.device.model = "DES-3200-28"
+        self.device.device_type = DeviceType(vendor="D-Link", model="DES-3200-28")
 
         self.assertTrue(is_command_available_for_device(command, self.device))
 
@@ -601,12 +599,10 @@ class TestCommandAvailability(BaseCommandsTestCase):
             model_regexp=r"DES-\d+",
         )
 
-        self.device.vendor = "D-Link"
-        self.device.model = ""
+        self.device.device_type = DeviceType(vendor="D-Link", model="-")
         self.assertFalse(is_command_available_for_device(command, self.device))
 
-        self.device.vendor = ""
-        self.device.model = "DES-3200-28"
+        self.device.device_type = DeviceType(vendor="-", model="DES-3200-28")
         self.assertFalse(is_command_available_for_device(command, self.device))
 
     def test_command_available_for_case_insensitive_vendor_and_model_regexp(self):
@@ -616,8 +612,7 @@ class TestCommandAvailability(BaseCommandsTestCase):
             device_vendor="d-link",
             model_regexp=r"des-\d+",
         )
-        self.device.vendor = " D-Link "
-        self.device.model = " des-3200-28 "
+        self.device.device_type = DeviceType(vendor=" D-Link ", model=" des-3200-28 ")
 
         self.assertTrue(is_command_available_for_device(command, self.device))
 
@@ -628,8 +623,7 @@ class TestCommandAvailability(BaseCommandsTestCase):
             device_vendor="D-Link",
             model_regexp=r"[DES-",
         )
-        self.device.vendor = "D-Link"
-        self.device.model = "DES-3200-28"
+        self.device.device_type = DeviceType(vendor="D-Link", model="DES-3200-28")
 
         self.assertFalse(is_command_available_for_device(command, self.device))
 
@@ -640,8 +634,7 @@ class TestCommandAvailability(BaseCommandsTestCase):
             device_vendor="D-Link",
             model_regexp="",
         )
-        self.device.vendor = "D-Link"
-        self.device.model = "DES-3200-28"
+        self.device.device_type = DeviceType(vendor="D-Link", model="DES-3200-28")
 
         self.assertTrue(is_command_available_for_device(command, self.device))
 
@@ -652,7 +645,6 @@ class TestCommandAvailability(BaseCommandsTestCase):
             device_vendor="",
             model_regexp=r"DES-\d+",
         )
-        self.device.vendor = "D-Link"
-        self.device.model = "DES-3200-28"
+        self.device.device_type = DeviceType(vendor="D-Link", model="DES-3200-28")
 
         self.assertFalse(is_command_available_for_device(command, self.device))

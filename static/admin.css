@@ -18,3 +18,8 @@
 .selector-available select option:hover {
     background-color: rgb(10 110 189 / 0.22);
 }
+
+.dark .changelist-actions select[name="action"] option {
+    background-color: var(--color-base-900);
+    color: var(--color-font-default-dark);
+}

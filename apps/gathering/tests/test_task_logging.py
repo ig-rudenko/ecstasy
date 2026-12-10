@@ -94,6 +94,30 @@ class GatheringTaskLoggingTests(TransactionTestCase):
         self.assertEqual(device_result.error_message, "")
         self.assertIsNotNone(device_result.finished_at)
 
+    def test_duplicate_run_is_skipped_before_polling(self) -> None:
+        """Повторная доставка во время сбора не создаёт второй запуск."""
+        task = SuccessfulGatheringTask()
+        task.bind(app)
+        task_id = str(uuid4())
+        duplicate_id = str(uuid4())
+
+        def deliver_duplicate() -> None:
+            """Доставить следующее сообщение до завершения предыдущего."""
+            task.push_request(id=duplicate_id)
+            try:
+                self.assertEqual(task.run(), 0)
+            finally:
+                task.pop_request()
+
+        task.push_request(id=task_id)
+        try:
+            with patch.object(task, "pre_run", side_effect=deliver_duplicate) as pre_run:
+                task.run()
+        finally:
+            task.pop_request()
+        pre_run.assert_called_once()
+        self.assertEqual(GatheringTask.objects.get(name=task.name).task_id, task_id)
+
     def test_device_error_is_logged_and_marks_run_partial(self) -> None:
         """Ошибка одного устройства сохраняется и не прерывает обработку пула."""
 
@@ -218,6 +242,54 @@ class GatheringCleanupTaskTests(TestCase):
 
 class StaleGatheringTaskTests(TestCase):
     """Тесты завершения зависших запусков сбора."""
+
+    @patch("apps.gathering.tasks.app.control.inspect")
+    def test_live_run_missing_from_inspect_is_protected(self, inspect) -> None:
+        """Даже при неполном ответе inspect живой сбор сохраняет владение задачей."""
+        task = SuccessfulGatheringTask()
+        task.bind(app)
+        task.push_request(id=str(uuid4()))
+        inspect.return_value.active.return_value = {"worker": []}
+
+        def reconcile_during_run() -> None:
+            """Проверить запись до штатного завершения исполнителя."""
+            self.assertEqual(reconcile_stale_gathering_tasks_task(), {"updatedCount": 0})
+            self.assertEqual(GatheringTask.objects.get(task_id=task.request.id).status, "RUNNING")
+
+        try:
+            with patch.object(task, "pre_run", side_effect=reconcile_during_run):
+                task.run()
+        finally:
+            task.pop_request()
+
+    @patch("apps.gathering.tasks.app.control.inspect")
+    def test_reconcile_closes_orphans_under_open_and_closed_parents(self, inspect) -> None:
+        """Сверка исправляет незавершённые опросы, в том числе у старых закрытых родителей."""
+        inspect.return_value.active.return_value = {"worker": []}
+        group = DeviceGroup.objects.create(name="Orphans")
+        auth = AuthGroup.objects.create(name="orphans", login="user", password="password")
+        device = Devices.objects.create(group=group, auth_group=auth, ip="192.0.2.42", name="orphan")
+        for status in (GatheringTask.Status.RUNNING, GatheringTask.Status.PARTIAL):
+            with self.subTest(status=status):
+                task = GatheringTask.objects.create(
+                    task_id=str(uuid4()),
+                    name="interrupted",
+                    status=status,
+                    total_devices=3,
+                    finished_at=None if status == GatheringTask.Status.RUNNING else timezone.now(),
+                )
+                result = DeviceGatheringResult.objects.create(task=task, device=device)
+                reconcile_stale_gathering_tasks_task()
+                result.refresh_from_db()
+                self.assertEqual(result.status, DeviceGatheringResult.Status.FAILURE)
+                self.assertIsNotNone(result.finished_at)
+                self.assertTrue(result.error_type)
+                task.refresh_from_db()
+                expected_status = (
+                    GatheringTask.Status.FAILURE if status == GatheringTask.Status.RUNNING else status
+                )
+                self.assertEqual(task.status, expected_status)
+                self.assertEqual(reconcile_stale_gathering_tasks_task(), {"updatedCount": 0})
 
     @patch("apps.gathering.tasks.app.control.inspect")
     def test_reconcile_sets_success_and_last_device_finish_time(self, inspect) -> None:

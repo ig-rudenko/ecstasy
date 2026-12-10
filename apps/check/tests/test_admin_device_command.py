@@ -4,7 +4,7 @@ from django.contrib import admin
 from django.test import TestCase
 
 from ..admin import DeviceCommandAdmin, DeviceCommandModelForm
-from ..models import AuthGroup, DeviceCommand, DeviceGroup, Devices
+from ..models import AuthGroup, DeviceCommand, DeviceGroup, Devices, DeviceType
 
 
 class DeviceCommandModelFormTestCase(TestCase):
@@ -18,7 +18,7 @@ class DeviceCommandModelFormTestCase(TestCase):
         Devices.objects.create(
             ip="192.0.2.1",
             name="switch-1",
-            vendor="D-Link",
+            device_type=DeviceType.objects.create(vendor="D-Link", model="-"),
             group=group,
             auth_group=auth_group,
         )

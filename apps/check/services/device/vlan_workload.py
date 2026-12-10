@@ -76,9 +76,9 @@ class DevicesVlanWorkloadCollector:
                         "vlans": vlans_load["vlans"],
                         "ip": dev_info["dev__ip"],
                         "name": dev_info["dev__name"],
-                        "vendor": dev_info["dev__vendor"],
+                        "vendor": dev_info["dev__device_type__vendor"],
                         "group": dev_info["dev__group__name"],
-                        "model": dev_info["dev__model"],
+                        "model": dev_info["dev__device_type__model"],
                         "port_scan_protocol": dev_info["dev__port_scan_protocol"],
                     }
                 )
@@ -102,9 +102,9 @@ class DevicesVlanWorkloadCollector:
                 "dev__id",
                 "dev__ip",
                 "dev__name",
-                "dev__vendor",
+                "dev__device_type__vendor",
                 "dev__group__name",
-                "dev__model",
+                "dev__device_type__model",
                 "dev__port_scan_protocol",
             )
         )

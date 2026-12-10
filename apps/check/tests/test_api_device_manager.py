@@ -21,6 +21,7 @@ from ..models import (
     DeviceCommand,
     DeviceGroup,
     Devices,
+    DeviceType,
     Group,
     User,
     UsersActions,
@@ -574,16 +575,14 @@ class BulkDeviceCommandAPIViewTestCase(APITestCase):
         cls.device = Devices.objects.create(
             ip="172.31.176.31",
             name="bulk-dev-1",
-            vendor="D-Link",
-            model="DES-3200-28",
+            device_type=DeviceType.objects.create(vendor="D-Link", model="DES-3200-28"),
             group=cls.group,
             auth_group=cls.auth_group,
         )
         cls.unmatched_device = Devices.objects.create(
             ip="172.31.176.32",
             name="bulk-dev-2",
-            vendor="Cisco",
-            model="C2960",
+            device_type=DeviceType.objects.create(vendor="Cisco", model="C2960"),
             group=cls.group,
             auth_group=cls.auth_group,
         )
