@@ -8,7 +8,7 @@ from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
-from ..models import AuthGroup, Bras, DeviceGroup, Devices, Profile, UsersActions
+from ..models import AuthGroup, Bras, DeviceGroup, Devices, DeviceType, Profile, UsersActions
 from ..new_permissions import create_groups_with_permissions, create_permission
 
 User = get_user_model()
@@ -47,13 +47,11 @@ class DeviceModelTest(TestCase):
 
     # VENDOR
     def test_vendor_label(self):
-        dev = Devices.objects.all().first()
-        vendor_label = dev._meta.get_field("vendor").verbose_name
+        vendor_label = DeviceType._meta.get_field("vendor").verbose_name
         self.assertEqual(vendor_label, "Производитель")
 
     def test_vendor_max_length(self):
-        dev = Devices.objects.all().first()
-        max_length = dev._meta.get_field("vendor").max_length
+        max_length = DeviceType._meta.get_field("vendor").max_length
         self.assertEqual(max_length, 100)
 
     # SNMP_COMMUNITY

@@ -171,6 +171,8 @@ def sidebar_navigation(request) -> list:
             "collapsible": True,
             "items": [
                 model_link("Devices", "dns", "check", "devices", perms),
+                model_link("Device types", "category", "check", "devicetype", perms),
+                model_link("Device type images", "image", "check", "devicetypeimage", perms),
                 model_link("Device groups", "inventory_2", "check", "devicegroup", perms),
                 model_link("Auth groups", "key", "check", "authgroup", perms),
                 model_link("Access groups", "shield", "check", "accessgroup", perms),

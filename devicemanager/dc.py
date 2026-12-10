@@ -131,6 +131,7 @@ class DeviceRemoteConnector:
         [
             r"[#>\]]\s*$",  # Normal prompt
             r"[#>\]]\s*\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])|\x08$",  # ANSI escape sequence
+            r"SHELL/\d+/LOGIN",  # Huawei quidway log after login
         ]
     )
 

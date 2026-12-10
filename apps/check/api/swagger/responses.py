@@ -161,11 +161,17 @@ class DeviceZabbixInfoSwaggerSerializer(SwaggerSerializer):
     maps = ZabbixMapSwaggerSerializer(many=True)
 
 
+class DeviceTypeImageSwaggerSerializer(SwaggerSerializer):
+    url = serializers.CharField()
+    caption = serializers.CharField(allow_blank=True)
+
+
 class DeviceInfoSwaggerSerializer(SwaggerSerializer):
     deviceName = serializers.CharField()
     deviceIP = serializers.CharField()
     vendor = serializers.CharField(allow_null=True)
     model = serializers.CharField(allow_null=True)
+    images = DeviceTypeImageSwaggerSerializer(many=True)
     serialNumber = serializers.CharField(allow_null=True)
     osVersion = serializers.CharField(allow_null=True)
     elasticStackLink = serializers.URLField()

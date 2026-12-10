@@ -1,5 +1,5 @@
 import pathlib
-import shutil
+from tempfile import TemporaryDirectory
 from typing import ClassVar
 
 from django.core.files import File
@@ -12,7 +12,6 @@ from ..api.serializers import DeviceMediaSerializer
 from ..models import AuthGroup, DeviceGroup, DeviceMedia, Devices, User
 
 
-@override_settings(MEDIA_ROOT="/tmp/media")
 class DeviceMediaListCreateAPIViewTestCase(APITestCase):
     user: ClassVar[User]
     group: ClassVar[DeviceGroup]
@@ -22,6 +21,9 @@ class DeviceMediaListCreateAPIViewTestCase(APITestCase):
 
     @classmethod
     def setUpTestData(cls) -> None:
+        """Использовать временное хранилище для тестовых файлов."""
+        media_root = cls.enterClassContext(TemporaryDirectory())
+        cls.enterClassContext(override_settings(MEDIA_ROOT=media_root))
         cls.user = User.objects.create_user(username="test_user", password="password")
         cls.group = DeviceGroup.objects.create(name="ASW")
         cls.auth_group = AuthGroup.objects.create(name="test", login="test", password="test")
@@ -38,11 +40,6 @@ class DeviceMediaListCreateAPIViewTestCase(APITestCase):
                 file=File(file, name="file-name"),
                 description="Описание файла",
             )
-
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(pathlib.Path("/tmp/media"), ignore_errors=True)
 
     def setUp(self):
         self.client.force_login(user=self.user)

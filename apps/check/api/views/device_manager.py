@@ -542,7 +542,7 @@ class ExecuteBulkDeviceCommandAPIView(UserAuthenticatedAPIView):
         requested_devices = {
             device.id: device
             for device in filter_devices_qs_by_user(
-                models.Devices.objects.filter(id__in=device_ids).select_related("auth_group"),
+                models.Devices.objects.filter(id__in=device_ids).select_related("auth_group", "device_type"),
                 self.current_user,
             )
         }

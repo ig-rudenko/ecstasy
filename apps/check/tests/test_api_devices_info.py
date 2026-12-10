@@ -13,7 +13,16 @@ from apps.net_tools.models import DevicesInfo
 from devicemanager.device import Interfaces, zabbix_api
 
 from ..api.serializers import DevicesSerializer
-from ..models import AuthGroup, DeviceGroup, Devices, InterfacesComments, User
+from ..models import (
+    AuthGroup,
+    DeviceGroup,
+    Devices,
+    DeviceType,
+    DeviceTypeImage,
+    DeviceTypeImageLink,
+    InterfacesComments,
+    User,
+)
 from ..services.device.interfaces_workload import DevicesInterfacesWorkloadCollector
 
 
@@ -76,6 +85,17 @@ class DevicesListAPIViewTestCase(APITestCase):
         with self.assertNumQueries(0):
             response = self.client.get(self.url)
             self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_get_devices_list_preserves_vendor_and_model_fields(self):
+        """Вернуть прежние ключи списка при фильтрации по типу."""
+        self.device.device_type = DeviceType.objects.create(vendor="Huawei", model="MA5600T")
+        self.device.save(update_fields=["device_type"])
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(self.url, {"vendor": "Huawei", "return-fields": "vendor,model"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json(), [{"vendor": "Huawei", "model": "MA5600T"}])
 
 
 class AllDevicesInterfacesWorkLoadAPIViewTests(APITestCase):
@@ -180,8 +200,7 @@ class DeviceInterfacesAPIViewTestCase(APITestCase):
             ip="127.0.0.1",
             name="dev1",
             group=self.group,
-            model="model",
-            vendor="vendor",
+            device_type=DeviceType.objects.create(vendor="vendor", model="model"),
             auth_group=self.auth_group,
         )
         self.comment = InterfacesComments.objects.create(
@@ -239,8 +258,7 @@ class DeviceInterfacesAPIViewTestCase(APITestCase):
         device_manager_mock.interfaces = Interfaces(interfaces)
 
         # Указываем новый вендор и модель, после они должны быть записаны в базе
-        device_manager_mock.zabbix_info.inventory.vendor = "new vendor"
-        device_manager_mock.zabbix_info.inventory.model = "new model"
+        device_manager_mock.system_info = {"vendor": "new vendor", "model": "new model"}
         device_manager_mock.zabbix_info.inventory.serialno_a = "new serial"
         device_manager_mock.zabbix_info.inventory.os_full = "new os version"
 
@@ -333,8 +351,7 @@ class DeviceInterfacesAPIViewTestCase(APITestCase):
         device_manager_mock = MagicMock()
         device_manager_mock.interfaces = Interfaces(interfaces)
         # Указываем ПУСТЫМИ вендор и модель, после они НЕ должны быть записаны в базе
-        device_manager_mock.zabbix_info.inventory.vendor = "vendor"
-        device_manager_mock.zabbix_info.inventory.model = "model"
+        device_manager_mock.system_info = {"vendor": "vendor", "model": "model"}
         device_manager_mock.zabbix_info.inventory.serialno_a = "serial_number"
         device_manager_mock.zabbix_info.inventory.os_full = "os_version"
         mock_connect.return_value = device_manager_mock
@@ -389,11 +406,33 @@ class DeviceInfoAPIViewTestCase(APITestCase):
             ip="10.100.0.10",
             name="dev1",
             group=self.group,
-            model="model",
-            vendor="vendor",
+            device_type=DeviceType.objects.create(vendor="vendor", model="model"),
             auth_group=self.auth_group,
         )
         self.url = reverse("devices-api:device-info", args=[self.device.name])
+
+    def test_device_type_gallery_uses_the_order_of_its_links(self):
+        """Вернуть общие фотографии в порядке выбранного типа."""
+        other_type = DeviceType.objects.create(vendor="vendor", model="other")
+        front = DeviceTypeImage.objects.create(
+            image="device_type_images/front.png", caption="Передняя панель"
+        )
+        back = DeviceTypeImage.objects.create(image="device_type_images/back.png")
+        DeviceTypeImageLink.objects.create(device_type=self.device.device_type, image=back, position=20)
+        DeviceTypeImageLink.objects.create(device_type=self.device.device_type, image=front, position=10)
+        DeviceTypeImageLink.objects.create(device_type=other_type, image=front, position=30)
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.json()["images"],
+            [
+                {"url": front.image.url, "caption": "Передняя панель"},
+                {"url": back.image.url, "caption": ""},
+            ],
+        )
 
     def test_view_returns_valid_response_with_correct_data(self):
         self.client.force_authenticate(user=self.user)
@@ -410,6 +449,7 @@ class DeviceInfoAPIViewTestCase(APITestCase):
             "osVersion": self.device.os_version,
             "serialNumber": self.device.serial_number,
             "vendor": self.device.vendor,
+            "images": [],
             "zabbixInfo": {
                 "description": "",
                 "inventory": {},
@@ -440,6 +480,7 @@ class DeviceInfoAPIViewTestCase(APITestCase):
             "osVersion": self.device.os_version,
             "serialNumber": self.device.serial_number,
             "vendor": self.device.vendor,
+            "images": [],
             "zabbixInfo": {
                 "description": "",
                 "inventory": {},
@@ -490,8 +531,7 @@ class TestDeviceStatsInfoAPIView(APITestCase):
             ip="10.20.0.20",
             name="dev1",
             group=self.group,
-            model="model",
-            vendor="vendor",
+            device_type=DeviceType.objects.create(vendor="vendor", model="model"),
             auth_group=self.auth_group,
         )
         self.url = reverse("devices-api:device-stats-info", args=[self.device.name])

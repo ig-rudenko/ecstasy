@@ -73,7 +73,7 @@ class HuaweiFactory(AbstractDeviceFactory):
                     break
 
         # Для MA5600T и MA5603T и других.
-        if match := re.search(r"PRODUCT\s*:?\s*(MA560\d)|\((MA560\dT)\)", version_output):
+        if match := re.search(r"PRODUCT\s*:?\s*(MA560\dT?)|\((MA560\dT)\)", version_output):
             # match.groups() => (None, 'MA5603T')
             model = next(filter(lambda x: x is not None, match.groups()))
 

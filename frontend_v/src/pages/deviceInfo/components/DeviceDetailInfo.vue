@@ -40,8 +40,9 @@
             <Divider />
 
             <div v-if="images.length" class="border flex flex-wrap p-3 rounded-xl border-gray-200 dark:border-gray-600">
-                <div v-for="(imageURL, i) in images" class="p-3">
-                    <Image :src="imageURL" :alt="'image' + i" width="120" preview />
+                <div v-for="image in images" :key="image.url" class="p-3">
+                    <Image :src="image.url" :alt="image.caption || 'Фото оборудования'" width="120" preview />
+                    <div v-if="image.caption" class="text-sm">{{ image.caption }}</div>
                 </div>
             </div>
 
@@ -63,8 +64,8 @@
 import { defineComponent, PropType } from "vue";
 import Image from "primevue/image";
 
-import api from "@/services/api";
-import { GeneralInfo } from "../GeneralInfo";
+import { getProtectedImage } from "@/helpers/images";
+import type { DeviceTypeImage, GeneralInfo } from "../GeneralInfo";
 
 export default defineComponent({
     props: {
@@ -73,34 +74,40 @@ export default defineComponent({
     components: { Image },
     data() {
         return {
-            images: [] as string[],
+            images: [] as DeviceTypeImage[],
             visible: false,
+            imageRequest: 0,
         };
     },
-    async mounted() {
-        await this.getImages();
+    computed: {
+        galleryImages(): DeviceTypeImage[] | undefined {
+            return this.visible ? this.generalInfo.images : undefined;
+        },
+    },
+    watch: {
+        async galleryImages(images: DeviceTypeImage[] | undefined) {
+            const request = ++this.imageRequest;
+            this.clearImages();
+            if (!images?.length) return;
+
+            const loaded = await Promise.all(
+                images.map(async (image) => ({ ...image, url: await getProtectedImage(image.url) }))
+            );
+            if (request === this.imageRequest) {
+                this.images = loaded.filter((image) => image.url);
+            } else {
+                loaded.forEach((image) => URL.revokeObjectURL(image.url));
+            }
+        },
+    },
+    beforeUnmount() {
+        this.imageRequest++;
+        this.clearImages();
     },
     methods: {
-        async getImages() {
-            if (!this.generalInfo.vendor || !this.generalInfo.model) return;
-
-            for (let i = 1; i < 10; i++) {
-                const url =
-                    "/img/devices/" +
-                    this.generalInfo.vendor.toLowerCase() +
-                    "/" +
-                    this.generalInfo.model.toUpperCase().replace("/", "-") +
-                    "_" +
-                    i +
-                    ".png";
-                try {
-                    const resp = await api.head(url);
-                    if (resp.status !== 200 || resp.headers["content-type"] == "text/html") break;
-                    this.images.push(url);
-                } catch (e) {
-                    break;
-                }
-            }
+        clearImages() {
+            this.images.forEach((image) => URL.revokeObjectURL(image.url));
+            this.images = [];
         },
     },
 });

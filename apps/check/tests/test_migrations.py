@@ -3,6 +3,77 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 
+class DeviceTypeMigrationTest(TransactionTestCase):
+    """Проверка переноса инвентаря и привязки существующих фотографий."""
+
+    migrate_from = ("check", "0044_add_interface_change_desc_permission")
+    migrate_to = ("check", "0048_import_device_type_images")
+
+    def migrate(self, target):
+        """Применить миграции и вернуть историческое состояние моделей."""
+        executor = MigrationExecutor(connection)
+        executor.migrate([target])
+        return executor.loader.project_state([target]).apps
+
+    def tearDown(self):
+        """Вернуть тестовую БД в актуальное состояние."""
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def test_inventory_migrates_with_partial_pairs_and_can_be_restored(self):
+        """Перенести все комбинации полей, включая незаполненные."""
+        old_apps = self.migrate(self.migrate_from)
+        group = old_apps.get_model("check", "DeviceGroup").objects.create(name="test-types")
+        auth = old_apps.get_model("check", "AuthGroup").objects.create(name="test-types")
+        old_devices = old_apps.get_model("check", "Devices").objects
+        old_pairs = [
+            (" Eltex ", " MES3324F "),
+            ("Eltex", "MES3324F"),
+            ("Cisco", None),
+            (None, "C9200"),
+            (None, ""),
+        ]
+        ids = [
+            old_devices.create(
+                name=f"test-{i}", ip=f"192.0.2.{i}", group=group, auth_group=auth, vendor=vendor, model=model
+            ).pk
+            for i, (vendor, model) in enumerate(old_pairs, start=1)
+        ]
+
+        new_apps = self.migrate(self.migrate_to)
+        devices = list(
+            new_apps.get_model("check", "Devices")
+            .objects.filter(pk__in=ids)
+            .select_related("device_type")
+            .order_by("pk")
+        )
+        self.assertEqual(devices[0].device_type_id, devices[1].device_type_id)
+        self.assertEqual(
+            [(device.device_type.vendor, device.device_type.model) for device in devices[:4]],
+            [("Eltex", "MES3324F"), ("Eltex", "MES3324F"), ("Cisco", "-"), ("-", "C9200")],
+        )
+        self.assertIsNone(devices[4].device_type_id)
+        images = devices[0].device_type.image_links.select_related("image")
+        self.assertEqual([link.position for link in images], [1, 2])
+        self.assertTrue(all(link.image.image.storage.exists(link.image.image.name) for link in images))
+
+        restored_apps = self.migrate(self.migrate_from)
+        restored_devices = (
+            restored_apps.get_model("check", "Devices").objects.filter(pk__in=ids).order_by("pk")
+        )
+        self.assertEqual(
+            list(restored_devices.values_list("vendor", "model")),
+            [
+                ("Eltex", "MES3324F"),
+                ("Eltex", "MES3324F"),
+                ("Cisco", None),
+                (None, "C9200"),
+                (None, None),
+            ],
+        )
+
+
 class BrasDeviceMigrationTest(TransactionTestCase):
     """Проверка переноса настроек подключения BRAS в Devices."""
 

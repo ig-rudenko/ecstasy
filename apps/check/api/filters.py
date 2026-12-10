@@ -9,8 +9,8 @@ class DeviceFilter(rf_filters.FilterSet):
     ip = rf_filters.CharFilter(lookup_expr="icontains")
     name = rf_filters.CharFilter(lookup_expr="icontains")
     group = rf_filters.CharFilter(lookup_expr="icontains")
-    vendor = rf_filters.CharFilter(lookup_expr="icontains")
-    model = rf_filters.CharFilter(lookup_expr="icontains")
+    vendor = rf_filters.CharFilter(field_name="device_type__vendor", lookup_expr="icontains")
+    model = rf_filters.CharFilter(field_name="device_type__model", lookup_expr="icontains")
     serial_number = rf_filters.CharFilter(lookup_expr="icontains")
     os_version = rf_filters.CharFilter(lookup_expr="icontains")
     port_scan_protocol = rf_filters.ChoiceFilter(choices=Devices.PROTOCOLS)
@@ -51,8 +51,8 @@ class DeviceFilter(rf_filters.FilterSet):
 
 class DeviceInfoFilter(rf_filters.FilterSet):
     group = rf_filters.CharFilter(field_name="dev__group__name", lookup_expr="icontains")
-    vendor = rf_filters.CharFilter(field_name="dev__vendor", lookup_expr="icontains")
-    model = rf_filters.CharFilter(field_name="dev__model", lookup_expr="icontains")
+    vendor = rf_filters.CharFilter(field_name="dev__device_type__vendor", lookup_expr="icontains")
+    model = rf_filters.CharFilter(field_name="dev__device_type__model", lookup_expr="icontains")
     ip = rf_filters.CharFilter(field_name="dev__ip", lookup_expr="icontains")
 
     class Meta:

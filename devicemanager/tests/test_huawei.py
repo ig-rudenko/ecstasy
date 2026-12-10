@@ -361,6 +361,7 @@ class TestHuaweiMA5600TFactory(AbstractTestFactory):
             snmp_community="",
             auth=self.auth_dict,
         )
+        self.assertEqual(device.model, "MA5600T")
         self.assertTrue(hasattr(device, "vdsl_templates"))
         self.assertTrue(hasattr(device, "adsl_profiles"))
         self.assertTrue(hasattr(device, "interfaces"))

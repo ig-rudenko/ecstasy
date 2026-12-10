@@ -18,8 +18,12 @@ import orjson
 from django import forms
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.admin.views.autocomplete import AutocompleteJsonView
+from django.contrib.admin.widgets import AutocompleteSelect
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, QuerySet
 from django.http import HttpResponse
+from django.urls import path
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join, linebreaks
 from django.utils.safestring import mark_safe
@@ -51,6 +55,9 @@ from .models import (
     DeviceInterfacePatternRule,
     DeviceMedia,
     Devices,
+    DeviceType,
+    DeviceTypeImage,
+    DeviceTypeImageLink,
     InterfacesComments,
     Profile,
     UsersActions,
@@ -85,8 +92,8 @@ class ProfileInline(TabularInline):
     tab = True
 
 
-VendorDropdownFilter = distinct_dropdown_filter("vendor", "vendor")
-ModelDropdownFilter = distinct_dropdown_filter("model", "model")
+VendorDropdownFilter = distinct_dropdown_filter("device_type__vendor", "vendor")
+ModelDropdownFilter = distinct_dropdown_filter("device_type__model", "model")
 ConnectionPoolSizeDropdownFilter = distinct_dropdown_filter("connection_pool_size", "connection pool size")
 DeviceVendorDropdownFilter = distinct_dropdown_filter("device_vendor", "device vendor")
 InterfacePatternVendorDropdownFilter = distinct_dropdown_filter("vendor", "vendor")
@@ -146,7 +153,9 @@ class DeviceInterfacePatternRuleAdmin(ModelAdmin):
     @admin.display(description="Подходит устройств")
     def matched_devices_count(self, obj: DeviceInterfacePatternRule) -> int:
         """Return number of devices matched by this rule."""
-        devices = Devices.objects.filter(vendor__iexact=obj.vendor.strip()).only("vendor", "model")
+        devices = Devices.objects.select_related("device_type").filter(
+            device_type__vendor__iexact=obj.vendor.strip()
+        )
         return sum(1 for device in devices if obj.matches_device(device))
 
 
@@ -166,6 +175,123 @@ class DeviceGroupAdmin(ModelAdmin):
     @admin.display(description="Кол-во")
     def dev_count(self, obj) -> int:
         return obj.dev_count
+
+
+class DeviceTypeImageAutocomplete(AutocompleteJsonView):
+    """Вернуть результаты поиска с URL фотографий для поля привязки."""
+
+    def process_request(self, request):
+        """Разрешить использовать этот поиск для поля изображения в привязке."""
+        result = super().process_request(request)
+        if result[2] is not DeviceTypeImageLink._meta.get_field("image"):
+            raise PermissionDenied
+        return result
+
+    def get_queryset(self):
+        """Загрузить одно изображение по ID после добавления во всплывающем окне."""
+        queryset = super().get_queryset().order_by("pk")
+        image_id = self.request.GET.get("image_id")
+        if image_id is None:
+            return queryset
+        if not image_id.isascii() or not image_id.isdecimal() or len(image_id) > 19:
+            return queryset.none()
+        return queryset.filter(pk=image_id)
+
+    def serialize_result(self, obj, to_field_name):
+        """Добавить URL к стандартному результату Django Admin."""
+        result = super().serialize_result(obj, to_field_name)
+        result["image_url"] = obj.image.url if obj.image else ""
+        return result
+
+
+class DeviceTypeImageSelect(AutocompleteSelect):
+    """Поле поиска с миниатюрами фотографий оборудования."""
+
+    url_name = "%s:check_devicetypeimage_autocomplete"
+
+    @property
+    def media(self):
+        """Загрузить оформление и скрипт предпросмотра на странице формы."""
+        return super().media + forms.Media(
+            css={"screen": ("check/device_type_image_preview.css",)},
+            js=("check/device_type_image_preview.js",),
+        )
+
+    def build_attrs(self, base_attrs, extra_attrs=None):
+        """Назначить класс для инициализации поля с миниатюрами."""
+        attrs = super().build_attrs(base_attrs, extra_attrs)
+        attrs["class"] = "device-type-image-select"
+        return attrs
+
+    def optgroups(self, name, value, attr=None):
+        """Передать URL уже выбранного файла вместе с его вариантом."""
+        groups = super().optgroups(name, value, attr)
+        images = self.choices.queryset.using(self.db).filter(pk__in=[pk for pk in value if pk])
+        urls = {str(image.pk): image.image.url for image in images if image.image}
+        for _, options, _ in groups:
+            for option in options:
+                url = urls.get(str(option["value"]))
+                if url:
+                    option["attrs"]["data-image-url"] = url
+        return groups
+
+
+class DeviceTypeImageInline(TabularInline):
+    """Управление изображениями и их порядком для выбранного типа."""
+
+    model = DeviceTypeImageLink
+    autocomplete_fields = ("image",)
+    extra = 0
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        """Использовать поиск с предпросмотром для выбора фотографии."""
+        if db_field.name == "image":
+            kwargs["widget"] = DeviceTypeImageSelect(db_field, self.admin_site, using=kwargs.get("using"))
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
+@admin.register(DeviceTypeImage)
+class DeviceTypeImageAdmin(ModelAdmin):
+    """Справочник изображений оборудования."""
+
+    search_fields = ("caption", "image")
+    list_display = ("id", "image_preview", "device_types", "caption")
+    inlines = [DeviceTypeImageInline]
+
+    @admin.display(description="Image")
+    def image_preview(self, obj: DeviceTypeImage):
+        return mark_safe(f'<img src="{obj.image.url}" width="200px" />')
+
+    @admin.display(description="Device types")
+    def device_types(self, obj: DeviceTypeImage):
+        text = ""
+        for line in obj.devicetype_set.all():
+            text += f"<li>{line}</li>\n"
+        return mark_safe(text)
+
+    def get_urls(self):
+        """Опубликовать поиск изображений под правами Django Admin."""
+        autocomplete = DeviceTypeImageAutocomplete.as_view(admin_site=self.admin_site)
+        return [
+            path(
+                "autocomplete/",
+                self.admin_site.admin_view(autocomplete),
+                name="check_devicetypeimage_autocomplete",
+            ),
+        ] + super().get_urls()
+
+
+@admin.register(DeviceType)
+class DeviceTypeAdmin(ModelAdmin):
+    """Справочник производителей, моделей и их изображений."""
+
+    list_display = ("model", "vendor", "images_count", "display_name", "category")
+    search_fields = ("vendor", "model", "display_name", "category")
+    inlines = (DeviceTypeImageInline,)
+
+    @admin.display(description="Images count")
+    def images_count(self, obj: DeviceType):
+        return obj.images.count()
 
 
 @admin.register(Devices)
@@ -210,7 +336,7 @@ class DevicesAdmin(ModelAdmin, ImportExportModelAdmin):
     }
     readonly_fields = ["show_interfaces", "show_interfaces_vlans"]
     search_fields = ["ip", "name"]
-    list_select_related = ["auth_group", "group"]
+    list_select_related = ["auth_group", "group", "device_type"]
     list_per_page = 50
 
     fieldsets = (
@@ -224,7 +350,7 @@ class DevicesAdmin(ModelAdmin, ImportExportModelAdmin):
         (
             "Данные",
             {
-                "fields": ("vendor", "model", "serial_number", "os_version", "latitude", "longitude"),
+                "fields": ("device_type", "serial_number", "os_version", "latitude", "longitude"),
                 "classes": ("tab",),
             },
         ),
@@ -292,7 +418,12 @@ class DevicesAdmin(ModelAdmin, ImportExportModelAdmin):
         "enable_configuration_collector",
         "sync_coordinates_with_zabbix",
     ]
-    autocomplete_fields = ("auth_group", "group")
+    autocomplete_fields = ("auth_group", "group", "device_type")
+
+    def get_readonly_fields(self, request, obj=None):
+        """Оставить тип пустым при ручном создании устройства."""
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, "device_type") if obj is None else fields
 
     @admin.display(description="IP-адрес")
     def show_ip_address(self, obj: Devices):
@@ -305,11 +436,13 @@ class DevicesAdmin(ModelAdmin, ImportExportModelAdmin):
 
     @admin.display(description="Производитель")
     def show_vendor(self, obj: Devices):
-        return mark_safe(f"""<span style="font-family: monospace;">{obj.vendor}</span>""")
+        """Показать производителя из справочника типов."""
+        return format_html('<span style="font-family: monospace;">{}</span>', obj.vendor or "–")
 
     @admin.display(description="Модель")
     def show_model(self, obj: Devices):
-        return mark_safe(f"""<span style="font-family: monospace;">{obj.model}</span>""")
+        """Показать модель из справочника типов."""
+        return format_html('<span style="font-family: monospace;">{}</span>', obj.model or "–")
 
     @admin.display(description="Группа")
     def show_group(self, obj: Devices):
@@ -948,7 +1081,12 @@ def render_command_line(command_line: str, name_styles: dict[str, str]):
 class DeviceCommandModelForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        uniq_vendors = sorted(set(Devices.objects.all().values_list("vendor", flat=True)), key=str)
+        uniq_vendors = (
+            DeviceType.objects.exclude(vendor="-")
+            .order_by("vendor")
+            .values_list("vendor", flat=True)
+            .distinct()
+        )
         self.fields["device_vendor"].widget = UnfoldAdminSelectWidget(choices=[(v, v) for v in uniq_vendors])
 
     def clean_command(self) -> str:

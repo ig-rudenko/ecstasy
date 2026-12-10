@@ -203,12 +203,12 @@ def _prepare_command_template(command: str) -> tuple[str, str]:
 
 def normalize_device_vendor(value) -> str:
     """Return normalized device vendor for comparisons."""
-    return str(value or "").strip().casefold()
+    return "" if value == "-" else str(value or "").strip().casefold()
 
 
 def normalize_device_model(value) -> str:
     """Return normalized device model for regex comparisons."""
-    return str(value or "").strip()
+    return "" if value == "-" else str(value or "").strip()
 
 
 def clean_device_port(port: str, device: Devices) -> str:
@@ -442,7 +442,7 @@ def is_command_available_for_device(command: DeviceCommand, device: Devices) -> 
 
 def get_available_commands_for_device(user: User, device: Devices) -> list[DeviceCommand]:
     """Return commands available for the user and device."""
-    if not device.vendor:
+    if not normalize_device_vendor(device.vendor):
         return []
 
     commands = DeviceCommand.objects.filter(device_vendor__iexact=str(device.vendor).strip())

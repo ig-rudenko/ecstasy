@@ -243,8 +243,8 @@ def _get_traceroute_map_devices(node_names: list[str]) -> dict[str, dict]:
         device["name"]: {
             "name": device["name"],
             "ip": device["ip"],
-            "vendor": device["vendor"] or "",
-            "model": device["model"] or "",
+            "vendor": device["device_type__vendor"] or "",
+            "model": device["device_type__model"] or "",
             "group": device["group__name"] or "",
             "serial_number": device["serial_number"] or "",
             "os_version": device["os_version"] or "",
@@ -253,8 +253,8 @@ def _get_traceroute_map_devices(node_names: list[str]) -> dict[str, dict]:
         for device in Devices.objects.filter(name__in=node_names).values(
             "name",
             "ip",
-            "vendor",
-            "model",
+            "device_type__vendor",
+            "device_type__model",
             "group__name",
             "serial_number",
             "os_version",

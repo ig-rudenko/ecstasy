@@ -2,6 +2,7 @@ from django.db import IntegrityError, transaction
 from rest_framework.exceptions import ValidationError
 
 from apps.check.models import AuthGroup, DeviceGroup, Devices, UsersActions
+from apps.check.services.device.device_types import get_device_type
 from apps.check.services.device.interfaces_collector import DeviceDBSynchronizer
 from devicemanager.device import DeviceManager
 
@@ -48,13 +49,19 @@ def accept_candidate(
 
     try:
         with transaction.atomic():
+            device_type = None
+            if candidate.source == DiscoveryCandidate.Source.CLI:
+                cli_identity = candidate.raw_fingerprint.get("cli")
+                if cli_identity is None:
+                    device_type = get_device_type(candidate.vendor, candidate.model)
+                else:
+                    device_type = get_device_type(cli_identity.get("vendor"), cli_identity.get("model"))
             device = Devices.objects.create(
                 ip=candidate.ip,
                 name=device_name,
                 group=resolved_group,
                 auth_group=resolved_auth_group,
-                vendor=candidate.vendor,
-                model=candidate.model,
+                device_type=device_type,
                 serial_number=candidate.serial_number,
                 os_version=candidate.os_version,
                 snmp_community=resolved_snmp_community,

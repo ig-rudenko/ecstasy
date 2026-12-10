@@ -3,6 +3,7 @@
 !apps
 !devicemanager
 !ecstasy_project
+!frontend_v/public/img/devices/**
 !templates
 !create_docs.py
 !device_connector.py

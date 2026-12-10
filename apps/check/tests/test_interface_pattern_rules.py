@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from apps.check.models import AuthGroup, DeviceGroup, DeviceInterfacePatternRule, Devices
+from apps.check.models import AuthGroup, DeviceGroup, DeviceInterfacePatternRule, Devices, DeviceType
 from apps.check.services.device.interface_patterns import InterfacePatternResolver
 from apps.check.services.device.interfaces_collector import DeviceInterfacesGather
 from devicemanager.device import Interfaces
@@ -18,8 +18,7 @@ class InterfacePatternRuleTest(TestCase):
         cls.device = Devices.objects.create(
             name="switch-1",
             ip="192.0.2.1",
-            vendor=" Cisco ",
-            model=" WS-C2960G-8TC-L ",
+            device_type=DeviceType.objects.create(vendor=" Cisco ", model=" WS-C2960G-8TC-L "),
             group=cls.group,
             auth_group=cls.auth_group,
         )
@@ -170,8 +169,7 @@ class DeviceInterfacesGatherPatternTest(TestCase):
         cls.device = Devices.objects.create(
             name="switch-1",
             ip="192.0.2.1",
-            vendor="Cisco",
-            model="WS-C2960G-8TC-L",
+            device_type=DeviceType.objects.create(vendor="Cisco", model="WS-C2960G-8TC-L"),
             group=group,
             auth_group=auth_group,
         )

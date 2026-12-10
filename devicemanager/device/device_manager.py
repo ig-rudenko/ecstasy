@@ -12,7 +12,7 @@ from devicemanager.zabbix_info_dataclasses import ZabbixHostGroup, ZabbixHostInf
 
 from ..device_connector.factory import DEFAULT_POOL_SIZE
 from ..exceptions import AuthException, BaseDeviceException
-from ..vendors.base.types import SimpleAuthObjectProtocol
+from ..vendors.base.types import SimpleAuthObjectProtocol, SystemInfo
 from .interfaces import Interfaces
 from .zabbix_api import zabbix_api
 
@@ -33,6 +33,7 @@ class DeviceManager:
             self.collect_zabbix_info()
 
         self.interfaces = Interfaces()
+        self.system_info: SystemInfo | None = None
         self.protocol: str = "telnet"
         self.port_scan_protocol: str = "telnet"
         self.snmp_community = ""
@@ -134,6 +135,7 @@ class DeviceManager:
     ) -> None:
         """Собираем интерфейсы оборудования"""
 
+        self.system_info = None
         if not current_status:  # Смотрим из истории
             self._get_interfaces_from_history(with_vlans=vlans)
 
@@ -178,7 +180,7 @@ class DeviceManager:
             snmp_port=self.snmp_port,
         )
 
-        sys_info = session.get_system_info()
+        sys_info = self.system_info = session.get_system_info()
 
         if sys_info.get("model"):
             self.zabbix_info.inventory.model = sys_info["model"]

@@ -117,7 +117,7 @@ def get_ecstasy_devices_by_ip(ips: Iterable[str], user) -> list[dict]:
     """
     Возвращает оборудование Ecstasy, доступное пользователю, по списку IP-адресов.
     """
-    devices_qs = Devices.objects.filter(ip__in=ips).select_related("group").order_by("name")
+    devices_qs = Devices.objects.filter(ip__in=ips).select_related("group", "device_type").order_by("name")
     devices_qs = filter_devices_qs_by_user(devices_qs, user)
     return [
         {

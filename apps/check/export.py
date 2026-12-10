@@ -114,7 +114,7 @@ class DevicesInterfacesWorkloadExcelExport(ExcelExport):
     Реализует метод для создания HTTP-ответа в виде excel файла.
     """
 
-    queryset_values = ["ip", "name", "vendor", "model", "devicesinfo__interfaces"]
+    queryset_values = ["ip", "name", "device_type__vendor", "device_type__model", "devicesinfo__interfaces"]
     excel_headers = [
         "IP",
         "Название оборудования",
@@ -135,12 +135,14 @@ class DevicesInterfacesWorkloadExcelExport(ExcelExport):
         return {"Название оборудования": query_element.get("name")}
 
     @staticmethod
-    def get_vendor(query_element: dict):
-        return {"Производитель": query_element.get("vendor")}
+    def get_device_type__vendor(query_element: dict):
+        """Вернуть производителя оборудования для экспорта."""
+        return {"Производитель": query_element.get("device_type__vendor")}
 
     @staticmethod
-    def get_model(query_element: dict):
-        return {"Модель": query_element.get("model")}
+    def get_device_type__model(query_element: dict):
+        """Вернуть модель оборудования для экспорта."""
+        return {"Модель": query_element.get("device_type__model")}
 
     def get_devicesinfo__interfaces(self, query_element: dict):
         """

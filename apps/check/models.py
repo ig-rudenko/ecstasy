@@ -21,6 +21,58 @@ from devicemanager.remote import remote_connector
 from devicemanager.remote.connector import RemoteDevice
 
 
+class DeviceTypeImage(models.Model):
+    """Фотография, которую можно привязать к нескольким типам оборудования."""
+
+    image = models.ImageField(upload_to="device_type_images/")
+    caption = models.CharField(max_length=255, blank=True)
+
+    def __str__(self) -> str:
+        """Показать подпись и имя файла при выборе изображения."""
+        return f"{self.caption} ({self.image.name})" if self.caption else f"Image: {self.image.name}"
+
+    class Meta:
+        db_table = "device_type_images"
+        verbose_name = "Device type image"
+        verbose_name_plural = "Device type images"
+
+
+class DeviceType(models.Model):
+    """Тип оборудования"""
+
+    vendor = models.CharField(max_length=100, verbose_name="Производитель")
+    model = models.CharField(max_length=100, verbose_name="Модель")
+    display_name = models.CharField(max_length=150, blank=True)
+    product_url = models.URLField(blank=True)
+    category = models.CharField(max_length=100, blank=True)
+    images = models.ManyToManyField(DeviceTypeImage, through="DeviceTypeImageLink", blank=True)
+
+    def __str__(self) -> str:
+        """Показать наименование типа в списках и полях выбора."""
+        return self.display_name or f"{self.vendor} {self.model}"
+
+    class Meta:
+        db_table = "device_types"
+        verbose_name = "Device type"
+        verbose_name_plural = "Device types"
+        constraints = [models.UniqueConstraint(fields=("vendor", "model"), name="unique_device_type_pair")]
+
+
+class DeviceTypeImageLink(models.Model):
+    """Позиция изображения в галерее конкретного типа."""
+
+    device_type = models.ForeignKey(DeviceType, on_delete=models.CASCADE, related_name="image_links")
+    image = models.ForeignKey(DeviceTypeImage, on_delete=models.CASCADE)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "device_type_image_links"
+        ordering = ("position", "pk")
+        constraints = [
+            models.UniqueConstraint(fields=("device_type", "image"), name="unique_device_type_image")
+        ]
+
+
 class DeviceGroup(models.Model):
     """Группа для оборудования"""
 
@@ -97,19 +149,13 @@ class Devices(models.Model):
         validators=[MinValueValidator(Decimal(-180)), MaxValueValidator(Decimal(180))],
         verbose_name="Долгота",
     )
-    model = models.CharField(
-        max_length=100,
+    device_type = models.ForeignKey(
+        DeviceType,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
-        verbose_name="Модель",
-        help_text="Если не указано, то обновится автоматически при подключении к устройству",
-    )
-    vendor = models.CharField(
-        max_length=100,
-        null=True,
-        blank=True,
-        verbose_name="Производитель",
-        help_text="Если не указано, то обновится автоматически при подключении к устройству",
+        related_name="devices",
+        verbose_name="Тип оборудования",
     )
     serial_number = models.CharField(
         max_length=255,
@@ -214,6 +260,18 @@ class Devices(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.ip})"
+
+    @property
+    def vendor(self) -> str | None:
+        """Вернуть производителя из типа оборудования."""
+        device_type = self.device_type
+        return device_type.vendor if device_type else None
+
+    @property
+    def model(self) -> str | None:
+        """Вернуть модель из типа оборудования."""
+        device_type = self.device_type
+        return device_type.model if device_type else None
 
     def clean(self):
         """Validate device coordinate pair consistency."""

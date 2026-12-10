@@ -18,6 +18,7 @@ from ..models import (
     InterfacesComments,
     UsersActions,
 )
+from ..services.device.device_types import get_device_type
 
 
 class DeviceCoordinatesValidationMixin:
@@ -101,6 +102,17 @@ class DeviceAuthGroupSerializer(serializers.ModelSerializer):
 
 
 class DevicesDetailUpdateSerializer(DeviceCoordinatesValidationMixin, serializers.ModelSerializer):
+    model = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=100)
+    vendor = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=100)
+
+    def update(self, instance, validated_data):
+        """Применить поля совместимости API через привязку к справочнику типов."""
+        if "vendor" in validated_data or "model" in validated_data:
+            vendor = validated_data.pop("vendor", instance.vendor)
+            model = validated_data.pop("model", instance.model)
+            validated_data["device_type"] = get_device_type(vendor, model)
+        return super().update(instance, validated_data)
+
     class Meta:
         model = Devices
         fields = [

@@ -7,11 +7,13 @@ import orjson
 from django.utils import timezone
 
 from apps.check.models import Devices
+from apps.check.services.device.device_types import get_device_type
 from apps.check.services.device.extra import get_all_device_names_list
 from apps.check.services.device.interface_patterns import InterfacePatternResolver
 from apps.check.services.zabbix import get_zabbix_graphs
 from apps.net_tools.models import DevicesInfo
 from devicemanager.device import DeviceManager, Interfaces, zabbix_api
+from devicemanager.vendors.base.types import SystemInfo
 from devicemanager.zabbix_info_dataclasses import ZabbixInventory
 
 
@@ -82,13 +84,20 @@ class DeviceDBSynchronizer(DeviceInterfacesGather):
         """
         actual_inventory: ZabbixInventory = self.device_collector.zabbix_info.inventory
 
-        if actual_inventory.model != self.device.model:
-            self.device.model = actual_inventory.model
-            self.model_update_fields.append("model")
-
-        if actual_inventory.vendor != self.device.vendor:
-            self.device.vendor = actual_inventory.vendor
-            self.model_update_fields.append("vendor")
+        system_info: SystemInfo | dict[str, str] = self.device_collector.system_info or {}
+        vendor = (system_info.get("vendor") or "").strip()
+        model = (system_info.get("model") or "").strip()
+        if vendor not in ("", "-") or model not in ("", "-"):
+            existing_vendor, existing_model = self.device.vendor or "-", self.device.model or "-"
+            if model in ("", "-") and vendor.casefold() == existing_vendor.casefold():
+                vendor, model = existing_vendor, existing_model
+            if vendor in ("", "-") and model.casefold() == existing_model.casefold():
+                vendor, model = existing_vendor, existing_model
+            if (vendor or "-", model or "-") != (existing_vendor, existing_model):
+                device_type = get_device_type(vendor, model)
+                if device_type and device_type.pk != self.device.device_type_id:
+                    self.device.device_type = device_type
+                    self.model_update_fields.append("device_type")
 
         if actual_inventory.serialno_a != self.device.serial_number:
             self.device.serial_number = actual_inventory.serialno_a

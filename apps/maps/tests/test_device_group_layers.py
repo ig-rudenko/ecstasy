@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
-from apps.check.models import AuthGroup, DeviceGroup, Devices
+from apps.check.models import AuthGroup, DeviceGroup, Devices, DeviceType
 from apps.maps.admin.admin_forms import LayerFrom
 from apps.maps.models import Layers, Maps
 from apps.maps.services.maps import get_map_layers_geo_data
@@ -33,8 +33,7 @@ class DeviceGroupLayerTestCase(TestCase):
             auth_group=auth_group,
             latitude=Decimal("44.123456"),
             longitude=Decimal("33.654321"),
-            vendor="Eltex",
-            model="MES",
+            device_type=DeviceType.objects.create(vendor="Eltex", model="MES"),
             serial_number="SN123",
             os_version="1.0",
         )

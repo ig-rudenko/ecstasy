@@ -24,6 +24,7 @@ class DiscoveryProvisioningTests(TestCase):
             name="sw-20",
             vendor="Eltex",
             model="MES",
+            source=DiscoveryCandidate.Source.CLI,
             status=DiscoveryCandidate.Status.READY,
             selected_auth_group=self.auth_group,
             selected_snmp_community="public",
@@ -33,6 +34,7 @@ class DiscoveryProvisioningTests(TestCase):
 
         self.assertFalse(device.active)
         self.assertEqual(device.ip, candidate.ip)
+        self.assertEqual((device.vendor, device.model), ("Eltex", "MES"))
         self.assertEqual(device.snmp_community, "public")
         candidate.refresh_from_db()
         self.assertEqual(candidate.status, DiscoveryCandidate.Status.CREATED)
@@ -62,6 +64,22 @@ class DiscoveryProvisioningTests(TestCase):
         device = accept_candidate(candidate, profile=profile)
 
         self.assertTrue(device.active)
+        self.assertIsNone(device.device_type_id)
+
+    def test_accept_candidate_prefers_raw_cli_identity(self):
+        """Сформировать тип из ответа CLI при наличии эвристики SNMP."""
+        candidate = DiscoveryCandidate.objects.create(
+            ip="192.0.2.25",
+            vendor="Inferred vendor",
+            model="MA5600T",
+            source=DiscoveryCandidate.Source.CLI,
+            selected_auth_group=self.auth_group,
+            raw_fingerprint={"cli": {"model": "MA5600T"}},
+        )
+
+        device = accept_candidate(candidate, device_group=self.group)
+
+        self.assertEqual((device.vendor, device.model), ("-", "MA5600T"))
 
     def test_accept_candidate_uses_profile_protocols_when_snmp_is_detected(self):
         """Явные протоколы профиля имеют приоритет над обнаруженными."""
