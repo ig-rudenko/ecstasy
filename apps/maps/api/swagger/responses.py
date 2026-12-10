@@ -16,6 +16,8 @@ class GeoJSONFeatureCollection(serializers.Serializer):
 
 
 class MapLayerRenderSerializer(serializers.Serializer):
+    id = serializers.IntegerField(label="Layer ID")
+    file_hash = serializers.CharField(label="SHA-256", required=False, allow_blank=True)
     name = serializers.CharField(label="Layer Name")
     type = serializers.ChoiceField(label="Layer Type", choices=["geojson", "zabbix"])
     properties = serializers.DictField(label="Layer Properties", required=False)

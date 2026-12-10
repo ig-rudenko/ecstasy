@@ -28,6 +28,7 @@ import {
     LeafletTileLayerManager,
 } from "@/services/mapTiles";
 import { strFormatArgs, textToHtml, wrapLinks } from "@/formats";
+import { bindGeoJsonPopup, bindLazyPopup } from "@/pages/maps/geoJsonPopup";
 import { loadLayers, saveLayers } from "@/pages/maps/layers";
 import LayersObject = Control.LayersObject;
 
@@ -78,8 +79,14 @@ interface PointData {
     hasProblems: boolean;
 }
 
+interface MapLayers {
+    groups: string[];
+    layers: { id: number; name: string; type: string; file_hash?: string }[];
+}
+
 interface StaticElementData {
     id: string;
+    layerId: number;
     layerName: string;
     feature: any;
     geometryType: "Point" | "LineString" | "Polygon";
@@ -123,6 +130,11 @@ export class MapService {
     public overlays: LayersObject = {};
 
     private updateInFlight = false;
+    private fileUpdateInFlight = false;
+    private fileLayerNames = new Map<number, string>();
+    private loadedFileHashes = new Map<number, string>();
+    private staticLayerRevision = 0;
+    private disposed = false;
     private canvasRenderer = canvas({ padding: 0.5 });
     private visibilityRefreshQueued = false;
     private pointSpatialIndex: Map<string, PointData[]> = new Map();
@@ -135,7 +147,8 @@ export class MapService {
 
     constructor(
         public mapID: string,
-        public mapHTMLElementID: string
+        public mapHTMLElementID: string,
+        private showExpandedDescription: (html: string) => void
     ) {
         const defaultTileLayer = createDefaultTileLayer();
         this.map = new LMap(mapHTMLElementID, {
@@ -167,6 +180,9 @@ export class MapService {
             this.queueVisibilityRefresh();
         });
         this.map.on("moveend zoomend", () => this.queueVisibilityRefresh());
+        this.map.once("unload", () => {
+            this.disposed = true;
+        });
     }
 
     /**
@@ -176,8 +192,13 @@ export class MapService {
      */
     async getMapGroups() {
         try {
-            const response = await api.get<{ groups: string[] }>(`/api/v1/maps/${this.mapID}/layers`);
+            const response = await api.get<MapLayers>(`/api/v1/maps/${this.mapID}/layers`);
             this.mapGroups = response.data.groups;
+            for (const layer of response.data.layers ?? []) {
+                if (layer.type === "file") {
+                    this.fileLayerNames.set(layer.id, layer.name);
+                }
+            }
             return response.data.groups;
         } catch (error: any) {
             errorToast("Не удалось получить список групп", errorFmt(error));
@@ -232,9 +253,10 @@ export class MapService {
      *
      * @returns Данные слоев.
      */
-    async loadMarkers() {
+    async loadMarkers(layerIds?: number[]) {
         try {
-            const response = await api.get<any[]>(`/api/v1/maps/${this.mapID}/render`);
+            const query = layerIds ? "?" + layerIds.map((id) => `layer_ids=${id}`).join("&") : "";
+            const response = await api.get<any[]>(`/api/v1/maps/${this.mapID}/render${query}`);
             return response.data;
         } catch (error: any) {
             errorToast("Не удалось получить данные", errorFmt(error));
@@ -252,12 +274,88 @@ export class MapService {
             if (renderData[i].type === "zabbix") {
                 this.prepareZabbixMarkers(renderData[i]);
             } else if (renderData[i].type === "geojson") {
-                this.prepareGeoJSON(renderData[i]);
+                const layer = renderData[i];
+                const name = this.fileLayerNames.get(layer.id) ?? layer.name;
+                for (const element of this.prepareGeoJSON({ ...layer, name })) {
+                    this.staticElements.push(element);
+                    addElementToSpatialIndex(this.staticSpatialIndex, element);
+                }
+                if (layer.file_hash) {
+                    this.loadedFileHashes.set(layer.id, layer.file_hash);
+                }
             }
         }
 
         this.fitMapToVisibleContent();
         await this.refreshVisibleElements();
+    }
+
+    /**
+     * Запрашивает и заменяет только файловые слои, версия которых изменилась.
+     */
+    async updateFileLayers() {
+        if (this.disposed || this.fileUpdateInFlight || !this.fileLayerNames.size) {
+            return;
+        }
+
+        this.fileUpdateInFlight = true;
+        try {
+            const { data } = await api.get<MapLayers>(`/api/v1/maps/${this.mapID}/layers`);
+            const changedIds = (data.layers ?? [])
+                .filter(
+                    (layer) =>
+                        layer.type === "file" &&
+                        layer.file_hash &&
+                        this.fileLayerNames.has(layer.id) &&
+                        this.loadedFileHashes.get(layer.id) !== layer.file_hash
+                )
+                .map((layer) => layer.id);
+            if (this.disposed || !changedIds.length) {
+                return;
+            }
+
+            const changedLayers = await this.loadMarkers(changedIds);
+            if (this.disposed) {
+                return;
+            }
+
+            for (const layer of changedLayers) {
+                const name = this.fileLayerNames.get(layer.id);
+                if (name === undefined || !layer.file_hash || layer.file_hash === this.loadedFileHashes.get(layer.id)) {
+                    continue;
+                }
+
+                const elements = this.prepareGeoJSON({ ...layer, name });
+                this.staticElements = this.staticElements.filter((element) => {
+                    if (element.layerId !== layer.id) {
+                        return true;
+                    }
+                    this.syncStaticElementVisibility(element, false);
+                    this.visibleStaticElementIds.delete(element.id);
+                    return false;
+                });
+                for (const [key, bucket] of this.staticSpatialIndex) {
+                    const remaining = bucket.filter((element) => element.layerId !== layer.id);
+                    if (remaining.length) {
+                        this.staticSpatialIndex.set(key, remaining);
+                    } else {
+                        this.staticSpatialIndex.delete(key);
+                    }
+                }
+                for (const element of elements) {
+                    this.staticElements.push(element);
+                    addElementToSpatialIndex(this.staticSpatialIndex, element);
+                }
+
+                const bounds = this.map.getBounds().pad(viewportPadding);
+                this.applyStaticVisibilityDiffSync(this.collectVisibleStaticElementIds(bounds));
+                this.loadedFileHashes.set(layer.id, layer.file_hash);
+            }
+        } catch (error: any) {
+            errorToast("Не удалось обновить файловые слои", errorFmt(error));
+        } finally {
+            this.fileUpdateInFlight = false;
+        }
     }
 
     /**
@@ -334,15 +432,14 @@ export class MapService {
     private prepareGeoJSON(data: any) {
         const defaultSettings = data.properties;
         const features = data.features.features as any[];
-
-        for (let i = 0; i < features.length; i++) {
-            const feature = features[i];
+        return features.map((feature, i): StaticElementData => {
             const geometryType = feature.geometry.type as "Point" | "LineString" | "Polygon";
             const latlng = getFeatureAnchor(feature);
             const bounds = getFeatureBounds(feature);
 
-            const staticElement = {
-                id: `${data.name}:${feature.id || i}`,
+            return {
+                id: `${data.id}:${i}`,
+                layerId: data.id,
                 layerName: data.name,
                 feature: {
                     ...feature,
@@ -366,10 +463,7 @@ export class MapService {
                     feature.properties?.device?.osVersion,
                 ]),
             };
-
-            this.staticElements.push(staticElement);
-            addElementToSpatialIndex(this.staticSpatialIndex, staticElement);
-        }
+        });
     }
 
     /**
@@ -509,16 +603,17 @@ export class MapService {
      * Освежает видимые слои батчами после перемещения карты.
      */
     async refreshVisibleElements() {
-        if (!this.initialViewReady) {
+        if (!this.initialViewReady || this.disposed) {
             return;
         }
 
         const paddedBounds = this.map.getBounds().pad(viewportPadding);
         const nextVisiblePoints = this.collectVisiblePointIds(paddedBounds);
-        const nextVisibleStaticElements = this.collectVisibleStaticElementIds(paddedBounds);
-
         await this.applyPointVisibilityDiff(nextVisiblePoints);
-        await this.applyStaticVisibilityDiff(nextVisibleStaticElements);
+        if (!this.disposed) {
+            const bounds = this.map.getBounds().pad(viewportPadding);
+            await this.applyStaticVisibilityDiff(this.collectVisibleStaticElementIds(bounds));
+        }
     }
 
     /**
@@ -647,24 +742,25 @@ export class MapService {
      * @param nextVisibleStaticElements - Новый набор видимых статических объектов.
      */
     private async applyStaticVisibilityDiff(nextVisibleStaticElements: Set<string>) {
+        const revision = ++this.staticLayerRevision;
         const idsToHide = difference(this.visibleStaticElementIds, nextVisibleStaticElements);
         const idsToShow = difference(nextVisibleStaticElements, this.visibleStaticElementIds);
 
         await renderInBatches(idsToHide, renderBatchSize, (elementId) => {
             const element = findStaticElementById(this.staticElements, elementId);
-            if (element) {
+            if (element && !this.disposed && revision === this.staticLayerRevision) {
                 this.syncStaticElementVisibility(element, false);
+                this.visibleStaticElementIds.delete(elementId);
             }
         });
 
         await renderInBatches(idsToShow, renderBatchSize, (elementId) => {
             const element = findStaticElementById(this.staticElements, elementId);
-            if (element) {
+            if (element && !this.disposed && revision === this.staticLayerRevision) {
                 this.syncStaticElementVisibility(element, true);
+                this.visibleStaticElementIds.add(elementId);
             }
         });
-
-        this.visibleStaticElementIds = nextVisibleStaticElements;
     }
 
     /**
@@ -699,6 +795,7 @@ export class MapService {
      * @param nextVisibleStaticElements - Новый набор видимых статических объектов.
      */
     private applyStaticVisibilityDiffSync(nextVisibleStaticElements: Set<string>) {
+        this.staticLayerRevision++;
         const idsToHide = difference(this.visibleStaticElementIds, nextVisibleStaticElements);
         const idsToShow = difference(nextVisibleStaticElements, this.visibleStaticElementIds);
 
@@ -771,7 +868,7 @@ export class MapService {
 
         if (isVisible) {
             if (!element.element) {
-                element.element = instantiateStaticElement(element, this.canvasRenderer);
+                element.element = instantiateStaticElement(element, this.canvasRenderer, this.showExpandedDescription);
             }
 
             if (element.element && !overlay.hasLayer(element.element)) {
@@ -900,33 +997,35 @@ function buildProblemsText(problem: Problems): string {
  * @param renderer - Canvas renderer.
  * @returns Leaflet layer.
  */
-function instantiateStaticElement(element: StaticElementData, renderer: any) {
-    const defaults = element.feature.__defaults;
+function instantiateStaticElement(element: StaticElementData, renderer: any, showExpanded: (html: string) => void) {
+    const feature = element.feature;
+    const defaults = feature.__defaults;
+    let layer: Layer;
 
     if (element.geometryType === "Point") {
-        return createMarker(
-            element.feature,
-            GeoJSON.coordsToLatLng(element.feature.geometry.coordinates),
-            defaults.Marker,
+        layer = createMarker(feature, GeoJSON.coordsToLatLng(feature.geometry.coordinates), defaults.Marker, renderer);
+        if (feature.properties?.device) {
+            bindLazyPopup(layer, renderDevicePopup(feature.properties.device), popupDefaultOptions);
+            return layer;
+        }
+    } else if (element.geometryType === "LineString") {
+        layer = createPolyline(
+            feature,
+            GeoJSON.coordsToLatLngs(feature.geometry.coordinates),
+            defaults.Polygon,
             renderer
         );
-    }
-
-    if (element.geometryType === "LineString") {
-        return createPolyline(
-            element.feature,
-            GeoJSON.coordsToLatLngs(element.feature.geometry.coordinates),
+    } else {
+        layer = createPolygon(
+            feature,
+            GeoJSON.coordsToLatLngs(feature.geometry.coordinates[0]),
             defaults.Polygon,
             renderer
         );
     }
 
-    return createPolygon(
-        element.feature,
-        GeoJSON.coordsToLatLngs(element.feature.geometry.coordinates[0]),
-        defaults.Polygon,
-        renderer
-    );
+    bindGeoJsonPopup(layer, feature.properties?.description, showExpanded);
+    return layer;
 }
 
 /**
@@ -939,7 +1038,7 @@ function instantiateStaticElement(element: StaticElementData, renderer: any) {
  * @returns Leaflet polygon.
  */
 function createPolygon(feature: any, latlng: LatLngExpression[], defaults: any, renderer?: any) {
-    const polygonLayer = polygon(latlng, {
+    return polygon(latlng, {
         fillColor: feature.properties.fill || defaults.FillColor,
         color: feature.properties.stroke || defaults.BorderColor,
         weight: Number(feature.properties["stroke-width"]) || 2,
@@ -947,10 +1046,6 @@ function createPolygon(feature: any, latlng: LatLngExpression[], defaults: any, 
         fillOpacity: feature.properties["fill-opacity"] || defaults.Opacity,
         renderer,
     });
-
-    const popupText = feature.properties?.description;
-    attachLazyInteractions(polygonLayer, { popupContent: popupText ? wrapLinks(textToHtml(popupText)) : "" });
-    return polygonLayer;
 }
 
 /**
@@ -963,16 +1058,12 @@ function createPolygon(feature: any, latlng: LatLngExpression[], defaults: any, 
  * @returns Leaflet polyline.
  */
 function createPolyline(feature: any, latlng: LatLngExpression[], defaults: any, renderer?: any) {
-    const line = polyline(latlng, {
+    return polyline(latlng, {
         color: feature.properties.stroke || defaults.BorderColor,
         weight: feature.properties["stroke-width"] || 2,
         fillOpacity: feature.properties["stroke-opacity"] || defaults.Opacity,
         renderer,
     });
-
-    const popupText = feature.properties?.description;
-    attachLazyInteractions(line, { popupContent: popupText ? wrapLinks(textToHtml(popupText)) : "" });
-    return line;
 }
 
 /**
@@ -985,7 +1076,6 @@ function createPolyline(feature: any, latlng: LatLngExpression[], defaults: any,
  * @returns Leaflet marker.
  */
 function createMarker(feature: any, latlng: LatLngExpression, defaults: any, renderer?: any) {
-    let popupContent = getFeaturePopupContent(feature);
     let tooltipText = feature.properties?.iconCaption || feature.properties?.name || null;
     let fillColor =
         feature.properties?.["marker-color"] ||
@@ -1007,7 +1097,6 @@ function createMarker(feature: any, latlng: LatLngExpression, defaults: any, ren
         });
 
         attachLazyInteractions(point, {
-            popupContent,
             tooltipContent: tooltipText ? wrapLinks(tooltipText) : "",
         });
 
@@ -1023,25 +1112,9 @@ function createMarker(feature: any, latlng: LatLngExpression, defaults: any, ren
 
     const markerLayer = marker(latlng, { opacity: 1, icon: svgIcon });
     attachLazyInteractions(markerLayer, {
-        popupContent,
         tooltipContent: tooltipText ? wrapLinks(tooltipText) : "",
     });
     return markerLayer;
-}
-
-/**
- * Возвращает HTML popup для GeoJSON feature.
- *
- * @param feature - GeoJSON feature.
- * @returns HTML popup.
- */
-function getFeaturePopupContent(feature: any) {
-    if (feature.properties?.device) {
-        return renderDevicePopup(feature.properties.device);
-    }
-
-    const popupText = feature.properties?.description;
-    return popupText ? wrapLinks(textToHtml(popupText)) : "";
 }
 
 /**
@@ -1166,13 +1239,7 @@ function attachLazyInteractions(layer: any, config: { popupContent?: string; too
     }
 
     if (config.popupContent) {
-        layer.on("click", () => {
-            if (!layer.getPopup()) {
-                layer.bindPopup(config.popupContent, popupDefaultOptions);
-            }
-
-            layer.openPopup();
-        });
+        bindLazyPopup(layer, config.popupContent, popupDefaultOptions);
     }
 }
 

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+    <meta charset="utf-8" />
+    <title>Обновление файловых слоёв</title>
+    <div id="map" style="width: 100vw; height: 100vh"></div>
+    <output id="result">RUNNING</output>
+    <script type="module">
+        import { MapService } from "../src/pages/maps/maps";
+        import api from "../src/services/api";
+
+        const result = document.getElementById("result");
+        function assert(condition, message) {
+            if (!condition) throw new Error(message);
+        }
+
+        try {
+            let fileHash = "original";
+            let servedHash = fileHash;
+            let failRender = false;
+            const requests = [];
+            const layers = [
+                { id: 1, name: "Changed", type: "file" },
+                { id: 2, name: "Unchanged", type: "file", file_hash: "same" },
+            ];
+            api.get = async (url) => {
+                requests.push(url);
+                if (url.endsWith("/layers")) {
+                    return {
+                        data: {
+                            groups: layers.map((layer) => layer.name),
+                            layers: [{ ...layers[0], file_hash: fileHash }, layers[1]],
+                        },
+                    };
+                }
+                if (url.includes("/render")) {
+                    const ids = new URL(url, location.href).searchParams.getAll("layer_ids");
+                    if (failRender) return { data: [] };
+                    const data = layers.map(({ id, name }) => ({
+                        id,
+                        name,
+                        type: "geojson",
+                        file_hash: id === 1 ? servedHash : "same",
+                        properties: { Marker: { Size: 8, FillColor: "#000", BorderColor: "#fff" } },
+                        features: {
+                            features: [
+                                {
+                                    id: 1,
+                                    geometry: { type: "Point", coordinates: [37.6, 55.7] },
+                                    properties: { name: id === 1 ? servedHash : "constant" },
+                                },
+                            ],
+                        },
+                    }));
+                    return { data: ids.length ? data.filter((layer) => ids.includes(String(layer.id))) : data };
+                }
+                return { data: [] };
+            };
+
+            const service = new MapService("file-refresh-test", "map", () => {});
+            service.map.eachLayer((layer) => service.map.removeLayer(layer));
+            localStorage.setItem("map_file-refresh-test", JSON.stringify({ groups: ["Changed", "Unchanged"] }));
+            await service.renderMapGroups();
+            await service.renderMarkers();
+            service.map.setView([55.7, 37.6], 12, { animate: false });
+            const center = service.map.getCenter();
+            const zoom = service.map.getZoom();
+            const changedOverlay = service.overlays.Changed;
+            const originalElement = service.staticElements.find((element) => element.layerName === "Changed");
+            const unchangedElement = service.staticElements.find((element) => element.layerName === "Unchanged");
+            assert(changedOverlay.hasLayer(originalElement.element), "Fixture did not enable the changed overlay");
+
+            await service.updateFileLayers();
+            assert(
+                requests.filter((url) => url.includes("/render")).length === 1,
+                "Unchanged files were fetched again"
+            );
+
+            fileHash = "new";
+            failRender = true;
+            await service.updateFileLayers();
+            assert(
+                service.staticElements.some((element) => element.name === "original"),
+                "Failed render removed the old layer"
+            );
+
+            failRender = false;
+            servedHash = "newer";
+            await service.updateFileLayers();
+            assert(requests.at(-1).endsWith("/render?layer_ids=1"), "Render included an unchanged layer");
+            assert(!service.staticElements.some((element) => element.name === "original"), "Old feature remained");
+            const newElement = service.staticElements.find((element) => element.name === "newer");
+            assert(newElement && changedOverlay.hasLayer(newElement.element), "The new feature is not visible");
+            assert(!changedOverlay.hasLayer(originalElement.element), "The old feature is still visible");
+            assert(service.staticElements.includes(unchangedElement), "Unchanged feature was replaced");
+            assert(
+                service.overlays.Changed === changedOverlay && service.map.hasLayer(changedOverlay),
+                "Overlay was replaced or hidden"
+            );
+            assert(service.map.getCenter().equals(center) && service.map.getZoom() === zoom, "Viewport changed");
+
+            fileHash = servedHash;
+            await service.updateFileLayers();
+            assert(requests.at(-1).endsWith("/layers"), "The version returned by render was not remembered");
+            service.map.remove();
+            result.textContent = "PASS";
+        } catch (error) {
+            result.textContent = `FAIL: ${error.message}`;
+        }
+    </script>
+</html>

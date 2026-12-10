@@ -82,6 +82,7 @@ class Layers(models.Model):
         verbose_name="Слой будет взят из файла",
         help_text="Файл должен быть GEOJSON",
     )
+    file_hash = models.CharField(max_length=64, blank=True, default="", editable=False)
 
     polygon_opacity = models.FloatField(
         validators=[MinValueValidator(0), MaxValueValidator(1)],
@@ -144,6 +145,28 @@ class Layers(models.Model):
     def __str__(self) -> str:
         return f"[{self.type}] Layer:({self.name})"
 
+    def save(self, *args, **kwargs):
+        """Сохраняет SHA-256 файла вместе с записью слоя."""
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "from_file" in update_fields:
+            self.file_hash = ""
+            if self.from_file:
+                try:
+                    if self.from_file._committed:
+                        with self.from_file.storage.open(self.from_file.name, "rb") as file:
+                            self.file_hash = hashlib.file_digest(file, "sha256").hexdigest()
+                    else:
+                        digest = hashlib.sha256()
+                        for chunk in self.from_file.chunks():
+                            digest.update(chunk)
+                        self.from_file.seek(0)
+                        self.file_hash = digest.hexdigest()
+                except FileNotFoundError:
+                    pass
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "file_hash"}
+        super().save(*args, **kwargs)
+
     @property
     def type(self):
         if self.from_file:
@@ -197,7 +220,7 @@ class Maps(models.Model):
     interactive = models.BooleanField(
         default=False,
         verbose_name="Карта будет интерактивной?",
-        help_text="Автоматическое обновление состояния узлов сети из тех слоев, что созданы через группу Zabbix",
+        help_text="Автоматическое обновление состояния узлов Zabbix и содержимого слоёв из файлов GeoJSON",
     )
 
     from_file = models.FileField(

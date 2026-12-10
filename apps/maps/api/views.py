@@ -6,7 +6,13 @@ from rest_framework.response import Response
 from ..models import Maps, TileLayer
 from ..services.maps import get_map_layers_geo_data, get_zabbix_problems_on_map
 from .permissions import CanViewMapsPermission, MapPermission
-from .serializers import MapDetailSerializer, MapLayerSerializer, MapSerializer, TileLayerSerializer
+from .serializers import (
+    MapDetailSerializer,
+    MapLayerSerializer,
+    MapRenderQuerySerializer,
+    MapSerializer,
+    TileLayerSerializer,
+)
 from .swagger.schemas import map_layers_render_api_doc, map_update_layers_api_doc
 
 
@@ -33,7 +39,7 @@ class TileLayerListAPIView(generics.ListAPIView):
 
 
 class MapLayersListAPIView(generics.RetrieveAPIView):
-    queryset = Maps.objects.all()
+    queryset = Maps.objects.prefetch_related("layers")
     lookup_url_kwarg = "map_id"
     lookup_field = "id"
     permission_classes = [IsAuthenticated, MapPermission]
@@ -52,7 +58,14 @@ class InteractiveMapAPIView(generics.RetrieveAPIView):
         Эта функция извлекает данные из слоев объекта карты и возвращает их в формате списка.
         """
         map_obj = self.get_object()
-        data = get_map_layers_geo_data(map_obj)
+        params = (
+            {"layer_ids": request.query_params.getlist("layer_ids")}
+            if "layer_ids" in request.query_params
+            else {}
+        )
+        query = MapRenderQuerySerializer(data=params)
+        query.is_valid(raise_exception=True)
+        data = get_map_layers_geo_data(map_obj, query.validated_data.get("layer_ids"))
         return Response(data)
 
 
