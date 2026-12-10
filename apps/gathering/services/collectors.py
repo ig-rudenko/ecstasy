@@ -1,3 +1,4 @@
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -14,6 +15,9 @@ from devicemanager.device import Interfaces
 from devicemanager.vendors import BaseDevice
 
 from ..models import DeviceGatheringResult, GatheringTask
+from .run_lock import gathering_run_lock
+
+logger = logging.getLogger(__name__)
 
 
 class AbstractRealtimeCollector(ABC):
@@ -103,6 +107,14 @@ class ThreadUpdatedStatusDeviceTask(Task):
         """
 
     def run(self, *args, **kwargs):
+        """Пропустить повторный запуск, пока другой процесс выполняет тот же сбор."""
+        with gathering_run_lock(self.name) as acquired:
+            if not acquired:
+                logger.info("Skipping overlapping gathering task %s (%s)", self.name, self.request.id)
+                return 0
+            return self._run_gathering()
+
+    def _run_gathering(self):
         """
         Создает пул потоков, а затем отправляет задачу в пул потоков для каждого объекта в наборе запросов.
 

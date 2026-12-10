@@ -15,6 +15,7 @@ docker-compose-dev.yaml
 
 .run
 .obsidian
+/docs/apidog
 
 configs
 lib
