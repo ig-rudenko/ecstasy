@@ -81,6 +81,18 @@ def update_created_device_protocols(candidate: DiscoveryCandidate) -> None:
         device.save(update_fields=update_fields)
 
 
+def rename_device_from_sys_name(candidate: DiscoveryCandidate) -> None:
+    """Обновить имя связанного оборудования по SNMP sysName кандидата."""
+
+    if candidate.status not in {DiscoveryCandidate.Status.CREATED, DiscoveryCandidate.Status.DUPLICATE}:
+        return
+    sys_name = candidate.sys_name.strip()
+    device = candidate.device
+    if device and sys_name and device.name != sys_name:
+        device.name = device._meta.get_field("name").clean(sys_name, device)
+        device.save(update_fields=["name"])
+
+
 def upsert_candidate(profile: DiscoveryProfile, fingerprint: DeviceFingerprint) -> DiscoveryCandidate:
     """Создать или обновить discovery candidate по fingerprint."""
 

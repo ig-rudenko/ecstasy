@@ -51,6 +51,7 @@ class DiscoveryProfileSerializer(serializers.ModelSerializer):
         source="activate_created_devices",
         required=False,
     )
+    renameFromSysName = serializers.BooleanField(source="rename_from_sys_name", required=False)
     isActive = serializers.BooleanField(source="is_active", required=False)
 
     class Meta:
@@ -72,6 +73,7 @@ class DiscoveryProfileSerializer(serializers.ModelSerializer):
             "autoCreate",
             "autoCreateMinConfidence",
             "activateCreatedDevices",
+            "renameFromSysName",
             "isActive",
             "created_at",
             "updated_at",

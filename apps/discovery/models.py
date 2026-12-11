@@ -59,6 +59,10 @@ class DiscoveryProfile(models.Model):
         default=False,
         verbose_name="Активировать созданное оборудование",
     )
+    rename_from_sys_name = models.BooleanField(
+        default=False,
+        verbose_name="Переименовывать оборудование по SNMP sysName",
+    )
     is_active = models.BooleanField(default=True, verbose_name="Активно")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата создания")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Дата обновления")
