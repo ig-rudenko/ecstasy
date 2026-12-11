@@ -17,6 +17,7 @@ type ProfileForm = {
     autoCreate: boolean;
     autoCreateMinConfidence: number;
     activateCreatedDevices: boolean;
+    renameFromSysName: boolean;
     isActive: boolean;
 };
 
@@ -197,6 +198,12 @@ const modelVisible = computed({
                 >
                     <ToggleSwitch v-model="form.activateCreatedDevices" />
                     Создавать оборудование активным
+                </label>
+                <label
+                    class="w-fit cursor-pointer flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200"
+                >
+                    <ToggleSwitch v-model="form.renameFromSysName" />
+                    Переименовывать оборудование по SNMP sysName
                 </label>
             </div>
         </div>

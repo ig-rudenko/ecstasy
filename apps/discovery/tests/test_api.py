@@ -37,6 +37,7 @@ class DiscoveryAPITests(APITestCase):
                 "maxWorkers": 4,
                 "timeoutSeconds": 1,
                 "activateCreatedDevices": True,
+                "renameFromSysName": True,
             },
             format="json",
         )
@@ -45,6 +46,7 @@ class DiscoveryAPITests(APITestCase):
         self.assertNotIn("snmpCommunities", response.data)
         self.assertEqual(response.data["snmpCommunitiesCount"], 1)
         self.assertTrue(response.data["activateCreatedDevices"])
+        self.assertTrue(response.data["renameFromSysName"])
 
     def test_create_profile_accepts_auto_protocol_selection(self):
         """API принимает автоматический выбор рабочего CLI-протокола."""

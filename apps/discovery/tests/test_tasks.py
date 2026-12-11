@@ -6,7 +6,7 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from django_celery_beat.models import PeriodicTask
 
-from apps.check.models import AuthGroup, DeviceGroup
+from apps.check.models import AuthGroup, DeviceGroup, Devices
 from apps.discovery.apps import register_task
 from apps.discovery.models import DiscoveryAttempt, DiscoveryCandidate, DiscoveryProfile, DiscoveryRun
 from apps.discovery.services.dataclasses import DeviceFingerprint
@@ -140,6 +140,38 @@ class DiscoveryTaskTests(TransactionTestCase):
         self.assertEqual(run.found, 2)
         self.assertEqual(result["found"], 2)
         self.assertEqual(DiscoveryCandidate.objects.count(), 2)
+
+    @patch("apps.discovery.tasks.DeviceFingerprinter")
+    @patch("apps.discovery.tasks.preflight_address")
+    def test_rename_linked_device_from_snmp(self, mock_preflight, mock_fingerprinter):
+        """Обычный запуск с включённым переименованием применяет только SNMP sysName."""
+
+        device = Devices.objects.create(
+            ip="192.0.2.10", name="original", group=self.group, auth_group=self.auth_group
+        )
+        mock_preflight.return_value = ({"snmp": True}, [])
+        fingerprint = DeviceFingerprint(ip=device.ip, name="cli-name", vendor="Cisco")
+        mock_fingerprinter.return_value.collect.return_value = (fingerprint, [])
+
+        for enabled, dry_run, sys_name, expected_name in (
+            (True, False, "snmp-name", "snmp-name"),
+            (False, False, "changed", "snmp-name"),
+            (True, True, "changed", "snmp-name"),
+            (True, False, "", "snmp-name"),
+            (True, False, "changed", "changed"),
+        ):
+            with self.subTest(enabled=enabled, dry_run=dry_run, sys_name=sys_name):
+                fingerprint.sys_name = sys_name
+                self.profile.rename_from_sys_name = enabled
+                self.profile.save(update_fields=["rename_from_sys_name"])
+                run = DiscoveryRun.objects.create(profile=self.profile, dry_run=dry_run)
+                result = discovery_run_task(run.id, [device.ip])
+                self.assertEqual(result["errors"], 0)
+                device.refresh_from_db()
+                self.assertEqual(device.name, expected_name)
+                candidate = DiscoveryCandidate.objects.get(device=device)
+                self.assertEqual(candidate.status, DiscoveryCandidate.Status.DUPLICATE)
+                self.assertEqual(candidate.name, "cli-name")
 
     def test_should_auto_create_requires_verified_auth_group(self):
         """Auto create не должен создавать Devices без рабочей AuthGroup кандидата."""

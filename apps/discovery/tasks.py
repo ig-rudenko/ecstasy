@@ -10,7 +10,7 @@ from .models import DiscoveryAttempt, DiscoveryCandidate, DiscoveryProfile, Disc
 from .services.dataclasses import DeviceFingerprint, DiscoveryAttemptData
 from .services.fingerprint import DeviceFingerprinter
 from .services.provisioning import accept_candidate
-from .services.reconcile import upsert_candidate
+from .services.reconcile import rename_device_from_sys_name, upsert_candidate
 from .services.scanner import build_scan_hosts, preflight_address
 
 DISCOVERY_PROGRESS_UPDATE_INTERVAL = 10
@@ -170,6 +170,9 @@ def discovery_run_task(self: Task, run_id: int, networks_override: list[str] | N
             candidate = upsert_candidate(profile, result.fingerprint)
             save_attempts(run, candidate, result.attempts)
             counters["found"] += 1
+
+            if profile.rename_from_sys_name and not run.dry_run:
+                rename_device_from_sys_name(candidate)
 
             if should_auto_create(profile, candidate, run.dry_run):
                 accept_candidate(candidate, profile=profile, collect_interfaces=False)

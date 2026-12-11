@@ -93,6 +93,7 @@ export function useDiscoveryPage() {
         autoCreate: false,
         autoCreateMinConfidence: 70,
         activateCreatedDevices: false,
+        renameFromSysName: false,
         isActive: true,
     });
 
@@ -174,6 +175,7 @@ export function useDiscoveryPage() {
         profileForm.autoCreate = false;
         profileForm.autoCreateMinConfidence = 70;
         profileForm.activateCreatedDevices = false;
+        profileForm.renameFromSysName = false;
         profileForm.isActive = true;
     }
 
@@ -193,6 +195,7 @@ export function useDiscoveryPage() {
         profileForm.autoCreate = profile.autoCreate;
         profileForm.autoCreateMinConfidence = profile.autoCreateMinConfidence;
         profileForm.activateCreatedDevices = profile.activateCreatedDevices;
+        profileForm.renameFromSysName = profile.renameFromSysName;
         profileForm.isActive = profile.isActive;
     }
 
@@ -216,6 +219,7 @@ export function useDiscoveryPage() {
             autoCreate: profileForm.autoCreate,
             autoCreateMinConfidence: profileForm.autoCreateMinConfidence,
             activateCreatedDevices: profileForm.activateCreatedDevices,
+            renameFromSysName: profileForm.renameFromSysName,
             isActive: profileForm.isActive,
         };
         const snmpCommunities = parseLines(profileForm.snmpCommunities);

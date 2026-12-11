@@ -27,6 +27,7 @@ export interface DiscoveryProfile {
     autoCreate: boolean;
     autoCreateMinConfidence: number;
     activateCreatedDevices: boolean;
+    renameFromSysName: boolean;
     isActive: boolean;
     created_at: string;
     updated_at: string;
@@ -47,6 +48,7 @@ export interface DiscoveryProfilePayload {
     autoCreate: boolean;
     autoCreateMinConfidence: number;
     activateCreatedDevices: boolean;
+    renameFromSysName: boolean;
     isActive: boolean;
 }
 

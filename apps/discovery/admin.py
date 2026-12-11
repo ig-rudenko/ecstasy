@@ -13,12 +13,14 @@ class DiscoveryProfileAdmin(ModelAdmin):
         "device_group",
         "auto_create",
         "activate_created_devices",
+        "rename_from_sys_name",
         "is_active",
         "updated_at",
     )
     list_filter = (
         "auto_create",
         "activate_created_devices",
+        "rename_from_sys_name",
         "is_active",
         "port_scan_protocol",
         "cmd_protocol",
